@@ -1,22 +1,30 @@
 import {
+  DraftBookingPeriod,
+  draftSeriesFor,
+  createDraftSeries,
+  replaceDraftSeries,
+  removeDraftSeries,
+  removeDraftOccurrence,
+  removeDraftFutureOccurrences,
+  RepeatSettings,
+} from "../utils/booking-draft-series";
+import { RepeatRule } from "../utils/booking-recurrence";
+import {
   areIntervalsOverlapping,
   isFuture,
   isSameDay,
   isWithinInterval,
 } from "date-fns";
-import equal from "fast-deep-equal";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { DateRange, SlotInfo, stringOrDate, Views } from "react-big-calendar";
 
 import { CalendarBooking } from "../components/booking-calendar";
 import { STATUS } from "../constants";
-import { BookingData, BookingStatus, DateTimeRange } from "../types/bookings";
+import { BookingData, BookingStatus } from "../types/bookings";
 import { UserData } from "../types/users";
 import {
-  getRepeatedDateRanges,
   getVisibleRange,
   getVisibleRangeInCalendarMonth,
-  mergeDateRanges,
   overlapsBlockedHours,
 } from "../utils/calendar-utils";
 import useBookingCalendarState from "./use-booking-calendar-state";
@@ -28,9 +36,14 @@ export default function useBookingCreationCalendarState({
   newBookingPeriods,
   user,
   didUpdateNewBookingPeriods,
+  getRepeatBookings,
 }: {
+  getRepeatBookings: (
+    startDateTime: number,
+    endDateTime: number,
+  ) => Promise<BookingData[]>;
   existingBookings: BookingData[];
-  newBookingPeriods: DateTimeRange[];
+  newBookingPeriods: DraftBookingPeriod[];
   user: UserData | null;
   didUpdateNewBookingPeriods: (newBookings: CalendarBooking[]) => void;
 }) {
@@ -52,14 +65,20 @@ export default function useBookingCreationCalendarState({
 
   const newBookings: CalendarBooking[] = useMemo(
     () =>
-      newBookingPeriods.map(({ startDateTime, endDateTime }) => ({
-        title: NEW_BOOKING,
-        booker: user,
-        start: new Date(startDateTime),
-        end: new Date(endDateTime),
-        status: null,
-        venueName: null,
-      })),
+      [...newBookingPeriods]
+        .sort(
+          (a, b) =>
+            a.startDateTime - b.startDateTime || a.endDateTime - b.endDateTime,
+        )
+        .map((period) => ({
+          draft: draftSeriesFor(period),
+          title: NEW_BOOKING,
+          booker: user,
+          start: new Date(period.startDateTime),
+          end: new Date(period.endDateTime),
+          status: null,
+          venueName: null,
+        })),
     [newBookingPeriods, user],
   );
 
@@ -111,29 +130,96 @@ export default function useBookingCreationCalendarState({
     [allBookings],
   );
 
-  const onRepeatSlot = useCallback(
-    (start: Date, end: Date, occurrences: number) => {
-      const mergedDateRanges = mergeDateRanges(
-        newBookings
-          .map(({ start, end }) => ({ start, end }))
-          .concat(
-            getRepeatedDateRanges(start, end, occurrences).filter(
-              (dateRange) => !overlapsBlockedHours(dateRange),
-            ),
-          ),
-      );
-
-      const updatedNewBookings = mergedDateRanges.map((dateRange) => ({
+  const toCalendarBookings = useCallback(
+    (periods: DraftBookingPeriod[]): CalendarBooking[] =>
+      periods.map((period) => ({
         title: NEW_BOOKING,
         booker: user,
-        ...dateRange,
+        start: new Date(period.startDateTime),
+        end: new Date(period.endDateTime),
         status: null,
         venueName: null,
-      }));
+        draft: draftSeriesFor(period),
+      })),
+    [user],
+  );
 
-      didUpdateNewBookingPeriods(updatedNewBookings);
+  const latestPeriods = useRef(newBookingPeriods);
+  latestPeriods.current = newBookingPeriods;
+  const repeatRequest = useRef(0);
+
+  const onRepeatSlot = useCallback(
+    async (
+      start: Date,
+      end: Date,
+      occurrences: number,
+      rule: RepeatRule = { frequency: "weekly", interval: 1 },
+      choice?: RepeatSettings["choice"],
+      endOn?: string,
+    ) => {
+      const source = newBookings.find(
+        (booking) =>
+          booking.draft?.start === start.getTime() &&
+          booking.draft?.end === end.getTime(),
+      );
+      const draft = source?.draft ?? {
+        ...draftSeriesFor({
+          startDateTime: start.getTime(),
+          endDateTime: end.getTime(),
+        }),
+        includesOriginal: false,
+      };
+      const repeat: RepeatSettings = {
+        choice: choice ?? rule.frequency,
+        count: occurrences,
+        endOn,
+        rule,
+      };
+      const request = ++repeatRequest.current;
+      const approvedPeriods = existingCalendarBookings
+        .filter((booking) => booking.status === BookingStatus.Approved)
+        .map((booking) => ({
+          startDateTime: booking.start.getTime(),
+          endDateTime: booking.end.getTime(),
+        }));
+      let updated = replaceDraftSeries(
+        newBookingPeriods,
+        draft,
+        repeat,
+        approvedPeriods,
+      );
+      const candidates = updated.filter(
+        (period) => period.draft?.id === draft.id,
+      );
+      if (repeat.choice !== "never" && candidates.length) {
+        const bookings = await getRepeatBookings(
+          Math.min(...candidates.map((period) => period.startDateTime)),
+          Math.max(...candidates.map((period) => period.endDateTime)),
+        );
+        if (
+          request !== repeatRequest.current ||
+          latestPeriods.current !== newBookingPeriods
+        )
+          return;
+        updated = replaceDraftSeries(
+          newBookingPeriods,
+          draft,
+          repeat,
+          bookings.filter(
+            (booking) => booking.status === BookingStatus.Approved,
+          ),
+        );
+      }
+      didUpdateNewBookingPeriods(toCalendarBookings(updated));
     },
-    [user, newBookings, didUpdateNewBookingPeriods],
+    [
+      newBookings,
+      getRepeatBookings,
+      existingCalendarBookings,
+      newBookingPeriods,
+      didUpdateNewBookingPeriods,
+      toCalendarBookings,
+    ],
   );
 
   const onSelectSlot = useCallback(
@@ -159,21 +245,17 @@ export default function useBookingCreationCalendarState({
             return;
           }
 
-          const mergedDateRanges = mergeDateRanges(
-            newBookings
-              .map(({ start, end }) => ({ start, end }))
-              .concat([selectedRange]),
-          );
-
-          const updatedNewBookings = mergedDateRanges.map((dateRange) => ({
-            title: NEW_BOOKING,
-            booker: user,
-            ...dateRange,
-            status: null,
-            venueName: null,
-          }));
-
+          const period: DraftBookingPeriod = {
+            startDateTime: selectedRange.start.getTime(),
+            endDateTime: selectedRange.end.getTime(),
+          };
+          period.draft = createDraftSeries(period, newBookingPeriods);
+          const updatedNewBookings = toCalendarBookings([
+            ...newBookingPeriods,
+            period,
+          ]);
           didUpdateNewBookingPeriods(updatedNewBookings);
+          return updatedNewBookings[updatedNewBookings.length - 1];
         }
       }
     },
@@ -181,23 +263,65 @@ export default function useBookingCreationCalendarState({
       view,
       user,
       onSelecting,
-      newBookings,
+      newBookingPeriods,
+      toCalendarBookings,
       viewCurrentDateTime,
       didUpdateNewBookingPeriods,
     ],
   );
 
-  const removeNewBooking = useCallback(
+  const removeNewBookingSeries = useCallback(
     (currentBooking: CalendarBooking) => {
       if (currentBooking[STATUS]) {
         return;
       }
 
       didUpdateNewBookingPeriods(
-        newBookings.filter((booking) => !equal(booking, currentBooking)),
+        toCalendarBookings(
+          removeDraftSeries(
+            newBookingPeriods,
+            currentBooking.draft ??
+              draftSeriesFor({
+                startDateTime: currentBooking.start.getTime(),
+                endDateTime: currentBooking.end.getTime(),
+              }),
+          ),
+        ),
       );
     },
-    [newBookings, didUpdateNewBookingPeriods],
+    [newBookingPeriods, toCalendarBookings, didUpdateNewBookingPeriods],
+  );
+
+  const removeNewBooking = useCallback(
+    (booking: CalendarBooking) => {
+      if (booking.status) return;
+      didUpdateNewBookingPeriods(
+        toCalendarBookings(
+          removeDraftOccurrence(newBookingPeriods, {
+            startDateTime: booking.start.getTime(),
+            endDateTime: booking.end.getTime(),
+            draft: booking.draft,
+          }),
+        ),
+      );
+    },
+    [newBookingPeriods, toCalendarBookings, didUpdateNewBookingPeriods],
+  );
+
+  const removeFutureBookings = useCallback(
+    (booking: CalendarBooking) => {
+      if (booking.status) return;
+      didUpdateNewBookingPeriods(
+        toCalendarBookings(
+          removeDraftFutureOccurrences(newBookingPeriods, {
+            startDateTime: booking.start.getTime(),
+            endDateTime: booking.end.getTime(),
+            draft: booking.draft,
+          }),
+        ),
+      );
+    },
+    [newBookingPeriods, toCalendarBookings, didUpdateNewBookingPeriods],
   );
 
   return {
@@ -214,6 +338,8 @@ export default function useBookingCreationCalendarState({
     onSelectEvent,
     onSelecting,
     removeNewBooking,
+    removeNewBookingSeries,
+    removeFutureBookings,
     onDrillDown: viewCurrentDateTime,
   };
 }

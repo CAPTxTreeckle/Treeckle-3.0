@@ -69,7 +69,12 @@ function BookingCreationFinalizeView() {
               const createdBookings = await createBookings({
                 title,
                 venueId: selectedVenue.id,
-                dateTimeRanges: newBookingPeriods,
+                dateTimeRanges: newBookingPeriods.map(
+                  ({ startDateTime, endDateTime }) => ({
+                    startDateTime,
+                    endDateTime,
+                  }),
+                ),
                 formResponseData: bookingFormResponses ?? [],
               });
 

@@ -1,3 +1,4 @@
+import type { DraftBookingPeriod } from "../../utils/booking-draft-series";
 import { createSelector, createSlice, PayloadAction } from "@reduxjs/toolkit";
 import equal from "fast-deep-equal";
 
@@ -5,7 +6,6 @@ import {
   BookingCreationStep,
   BookingData,
   BookingFormProps,
-  DateTimeRange,
 } from "../../types/bookings";
 import { FieldType, VenueViewProps } from "../../types/venues";
 import type { RootState } from "../store";
@@ -14,7 +14,7 @@ export type BookingCreationState = {
   currentCreationStep: BookingCreationStep;
   selectedCategory: string | null;
   selectedVenue: VenueViewProps | null;
-  newBookingPeriods: DateTimeRange[] | null;
+  newBookingPeriods: DraftBookingPeriod[] | null;
   bookingFormProps: BookingFormProps | null;
   createdBookings: BookingData[] | null;
 };
@@ -64,7 +64,7 @@ const bookingCreationSlice = createSlice({
     }),
     updateBookingPeriodsAction: (
       state,
-      { payload }: PayloadAction<DateTimeRange[]>,
+      { payload }: PayloadAction<DraftBookingPeriod[]>,
     ) => {
       state.newBookingPeriods = payload;
     },
