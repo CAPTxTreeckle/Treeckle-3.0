@@ -151,7 +151,11 @@ function BookingCreationTimeSlotSelector() {
     getBookings({
       queryParams: {
         venueId,
-        statuses: [BookingStatus.Approved, BookingStatus.Pending],
+        statuses: [
+          BookingStatus.Approved,
+          BookingStatus.Pending,
+          BookingStatus.AwaitingGuarantee,
+        ],
         startDateTime,
         endDateTime,
       },

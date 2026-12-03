@@ -95,6 +95,7 @@ def booking_to_json(
         UPDATED_AT: parse_datetime_to_ms_timestamp(booking.updated_at),
         TITLE: booking.title,
         BOOKER: user_to_json(booking.booker),
+        "guarantor": booking.guarantor and user_to_json(booking.guarantor),
         VENUE: venue_to_json(booking.venue, full_details=False),
         START_DATE_TIME: parse_datetime_to_ms_timestamp(booking.start_date_time),
         END_DATE_TIME: parse_datetime_to_ms_timestamp(booking.end_date_time),
@@ -138,6 +139,7 @@ def get_requested_bookings(
     venue_name: Optional[str] = None,
     title: Optional[str] = None,
     match_start_date_time: bool = False,
+    guarantor_id: Optional[int] = None,
 ) -> QuerySet[Booking]:
     filtered_bookings = get_bookings(venue__organization=organization)
 
@@ -156,6 +158,9 @@ def get_requested_bookings(
     if user_id is not None:
         filtered_bookings = filtered_bookings.filter(booker_id=user_id)
 
+    if guarantor_id is not None:
+        filtered_bookings = filtered_bookings.filter(guarantor_id=guarantor_id)
+
     if venue_id is not None:
         filtered_bookings = filtered_bookings.filter(venue_id=venue_id)
 
@@ -169,7 +174,11 @@ def get_requested_bookings(
         filtered_bookings = filtered_bookings.filter(status__in=statuses)
 
     return filtered_bookings.select_related(
-        "booker__organization", "booker__profile_image", "venue"
+        "booker__organization",
+        "booker__profile_image",
+        "guarantor__organization",
+        "guarantor__profile_image",
+        "venue",
     )
 
 
@@ -261,6 +270,7 @@ def get_booking_analytics(
             {
                 "venue_id": venue.id,
                 "venue_name": venue.name,
+                "awaiting_guarantee_count": 0,
                 "approved_count": 0,
                 "pending_count": 0,
                 "rejected_count": 0,
@@ -341,6 +351,7 @@ def create_bookings(
     venue: Venue,
     new_date_time_intervals: Iterable[DateTimeInterval],
     form_response_data: list[dict],
+    guarantor: User,
 ) -> Sequence[Booking]:
     if not new_date_time_intervals:
         return []
@@ -361,6 +372,7 @@ def create_bookings(
         Booking(
             title=title,
             booker=booker,
+            guarantor=guarantor,
             venue=venue,
             start_date_time=date_time_interval.start,
             end_date_time=date_time_interval.end,
@@ -387,17 +399,41 @@ def update_booking_status(
             code="no_update_cancelled_booking",
         )
 
-    ## 1. cannot update to other statuses if user is not admin
-    ## 2. cannot cancel booking if user is not booker
-    if (user.role != Role.ADMIN and action != BookingStatusAction.CANCEL) or (
-        booking.booker != user and action == BookingStatusAction.CANCEL
-    ):
+    ## only the booker can cancel, only the guarantor can guarantee/decline,
+    ## only admins can do everything else
+    if action == BookingStatusAction.CANCEL:
+        allowed = booking.booker == user
+    elif action in (BookingStatusAction.GUARANTEE, BookingStatusAction.DECLINE):
+        allowed = booking.guarantor_id is not None and booking.guarantor == user
+    else:
+        allowed = user.role == Role.ADMIN
+
+    if not allowed:
         raise PermissionDenied(
             detail=f"No permission to {action.lower()} booking.",
             code="no_update_booking_permission",
         )
 
-    if action == BookingStatusAction.CANCEL:
+    if action in (BookingStatusAction.GUARANTEE, BookingStatusAction.DECLINE):
+        if current_booking_status != BookingStatus.AWAITING_GUARANTEE:
+            raise BadRequest(
+                detail="This booking is no longer awaiting a guarantee.",
+                code="booking_not_awaiting_guarantee",
+            )
+    elif current_booking_status == BookingStatus.AWAITING_GUARANTEE and action in (
+        BookingStatusAction.APPROVE,
+        BookingStatusAction.REVOKE,
+    ):
+        raise BadRequest(
+            detail="This booking has not been guaranteed yet.",
+            code="booking_not_guaranteed",
+        )
+
+    if action == BookingStatusAction.GUARANTEE:
+        booking.status = BookingStatus.PENDING
+    elif action == BookingStatusAction.DECLINE:
+        booking.status = BookingStatus.REJECTED
+    elif action == BookingStatusAction.CANCEL:
         booking.status = BookingStatus.CANCELLED
     elif (
         action == BookingStatusAction.APPROVE
@@ -441,14 +477,17 @@ def update_booking_status(
         )
 
     clashing_pending_bookings = (
-        get_bookings(status=BookingStatus.PENDING, venue=booking.venue)
+        get_bookings(
+            status__in=[BookingStatus.PENDING, BookingStatus.AWAITING_GUARANTEE],
+            venue=booking.venue,
+        )
         .exclude(end_date_time__lte=booking.start_date_time)
         .exclude(start_date_time__gte=booking.end_date_time)
         .exclude(id=booking.id)
     )
 
     id_to_previous_booking_status_mapping = {
-        pending_booking.id: BookingStatus.PENDING
+        pending_booking.id: pending_booking.status
         for pending_booking in clashing_pending_bookings
     }
 

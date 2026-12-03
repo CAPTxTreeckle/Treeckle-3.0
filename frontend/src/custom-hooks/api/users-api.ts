@@ -176,6 +176,28 @@ export function useGetUsers() {
   return { users, loading, getUsers };
 }
 
+export function useSearchUsers() {
+  const [, apiCall] = useAxiosWithTokenRefresh<
+    { name: string; email: string }[]
+  >({ url: "/users/search", method: "get" }, { manual: true });
+
+  const searchUsers = useCallback(
+    async (q: string) => {
+      try {
+        const { data = [] } = await apiCall({ params: { q } });
+        return data;
+      } catch (error) {
+        // suggestions are optional; typing an email still works without them
+        console.error("GET /users/search error:", error);
+        return [];
+      }
+    },
+    [apiCall],
+  );
+
+  return { searchUsers };
+}
+
 export function useGetSelf() {
   const [{ data: self, loading }, apiCall] = useAxiosWithTokenRefresh<SelfData>(
     {

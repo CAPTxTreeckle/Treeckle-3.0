@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Button, Icon, Popup } from "semantic-ui-react";
 import { useMediaQuery } from "react-responsive";
 
+import BookingGuaranteeSection from "../../components/booking-guarantee-section";
 import BookingUserCalendar from "../../components/booking-user-calendar";
 import BookingUserTable from "../../components/booking-user-table";
 import HorizontalLayoutContainer from "../../components/horizontal-layout-container";
@@ -69,6 +70,7 @@ function BookingsPage() {
         queries or if you have found any bugs, please contact us at
         treeckle@googlegroups.com.
       </p>
+      <BookingGuaranteeSection />
       <h1>
         <HorizontalLayoutContainer align="center">
           <span>My Bookings</span>

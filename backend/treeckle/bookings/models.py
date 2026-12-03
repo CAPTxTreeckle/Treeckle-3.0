@@ -8,6 +8,7 @@ from venues.models import Venue
 
 
 class BookingStatus(models.TextChoices):
+    AWAITING_GUARANTEE = "AWAITING_GUARANTEE"
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
@@ -19,6 +20,8 @@ class BookingStatusAction(models.TextChoices):
     APPROVE = "APPROVE"
     REJECT = "REJECT"
     CANCEL = "CANCEL"
+    GUARANTEE = "GUARANTEE"
+    DECLINE = "DECLINE"
 
 
 MAX_STATUS_LENGTH = max(map(len, BookingStatus))
@@ -27,13 +30,20 @@ MAX_STATUS_LENGTH = max(map(len, BookingStatus))
 class Booking(TimestampedModel):
     title = models.CharField(max_length=255)
     booker = models.ForeignKey(User, on_delete=models.CASCADE)
+    guarantor = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="guaranteed_bookings",
+    )
     venue = models.ForeignKey(Venue, on_delete=models.CASCADE)
     start_date_time = models.DateTimeField()
     end_date_time = models.DateTimeField()
     status = models.CharField(
         max_length=MAX_STATUS_LENGTH,
         choices=BookingStatus.choices,
-        default=BookingStatus.PENDING,
+        default=BookingStatus.AWAITING_GUARANTEE,
     )
     form_response_data = models.JSONField()
 

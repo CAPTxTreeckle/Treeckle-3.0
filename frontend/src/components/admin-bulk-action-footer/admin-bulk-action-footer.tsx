@@ -54,7 +54,7 @@ const BookingSelectionFooter = ({ selectedIds, processedData, onSelectionChange 
         if (!booking.id || !selectedIds.has(booking.id)) return false;
         
         if (action === BookingStatusAction.Approve) {
-          return booking.status !== BookingStatus.Approved && booking.status !== BookingStatus.Cancelled;
+          return booking.status !== BookingStatus.Approved && booking.status !== BookingStatus.Cancelled && booking.status !== BookingStatus.AwaitingGuarantee;
         } else {
           return booking.status !== BookingStatus.Rejected && booking.status !== BookingStatus.Cancelled;
         }
