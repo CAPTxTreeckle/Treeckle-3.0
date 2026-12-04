@@ -26,6 +26,8 @@ class VenueSerializer(serializers.ModelSerializer):
             "short_notice_days",
             "short_notice_title",
             "short_notice_message",
+            "guarantor_required",
+            "guarantor_message",
         ]
 
 

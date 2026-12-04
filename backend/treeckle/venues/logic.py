@@ -22,6 +22,8 @@ from treeckle.common.constants import (
     SHORT_NOTICE_DAYS,
     SHORT_NOTICE_TITLE,
     SHORT_NOTICE_MESSAGE,
+    GUARANTOR_REQUIRED,
+    GUARANTOR_MESSAGE,
 )
 from treeckle.common.parsers import parse_datetime_to_ms_timestamp
 from organizations.models import Organization
@@ -51,6 +53,8 @@ def venue_to_json(venue: Venue, full_details: bool = False) -> dict:
                 SHORT_NOTICE_DAYS: venue.short_notice_days,
                 SHORT_NOTICE_TITLE: venue.short_notice_title,
                 SHORT_NOTICE_MESSAGE: venue.short_notice_message,
+                GUARANTOR_REQUIRED: venue.guarantor_required,
+                GUARANTOR_MESSAGE: venue.guarantor_message,
             }
         )
 

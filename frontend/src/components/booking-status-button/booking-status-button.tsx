@@ -117,6 +117,8 @@ function BookingStatusButton({
     }
 
     switch (status) {
+      case BookingStatus.AwaitingGuarantee:
+        return [rejectButton];
       case BookingStatus.Pending:
         return [approveButton, rejectButton];
       case BookingStatus.Approved:

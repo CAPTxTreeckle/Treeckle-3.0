@@ -5,6 +5,7 @@ from .models import Booking, BookingStatus, BookingStatusAction
 
 class GetBookingSerializer(serializers.Serializer):
     user_id = serializers.IntegerField(required=False)
+    guarantor_id = serializers.IntegerField(required=False)
     venue_id = serializers.IntegerField(required=False)
     venue_name = serializers.CharField(max_length=255, required=False)
     title = serializers.CharField(max_length=255, required=False)
@@ -77,10 +78,18 @@ class DateTimeRangeSerializer(serializers.Serializer):
 class PostBookingSerializer(serializers.ModelSerializer):
     venue_id = serializers.IntegerField()
     date_time_ranges = DateTimeRangeSerializer(many=True, allow_empty=False)
+    ## required only when the venue requires a guarantor (checked in the view)
+    guarantor_email = serializers.EmailField(required=False, allow_blank=True)
 
     class Meta:
         model = Booking
-        fields = ["title", "venue_id", "date_time_ranges", "form_response_data"]
+        fields = [
+            "title",
+            "venue_id",
+            "date_time_ranges",
+            "form_response_data",
+            "guarantor_email",
+        ]
 
 
 class PatchSingleBookingSerializer(serializers.Serializer):

@@ -6,10 +6,12 @@ from .views import (
     UsersView,
     RequesterView,
     SingleUserView,
+    UserSearchView,
 )
 
 urlpatterns = [
     path("", UsersView.as_view(), name="users"),
+    path("search", UserSearchView.as_view(), name="user_search"),
     path("self", RequesterView.as_view(), name="self"),
     path("invite", UserInvitesView.as_view(), name="user_invites"),
     path(

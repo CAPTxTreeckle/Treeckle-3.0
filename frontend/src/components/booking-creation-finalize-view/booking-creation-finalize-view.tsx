@@ -1,7 +1,7 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
-import { Button, Grid, Segment } from "semantic-ui-react";
+import { Button, Form, Grid, Segment } from "semantic-ui-react";
 
 import { useCreateBookings } from "../../custom-hooks/api/bookings-api";
 import useScrollToTop from "../../custom-hooks/use-scroll-to-top";
@@ -23,6 +23,7 @@ import { displayDateTimeRange } from "../../utils/transform-utils";
 import BookingCreationErrorAlert from "../booking-creation-error-alert";
 import { ConfirmationModalPropsGetter } from "../confirmation-modal";
 import ConfirmationModalButton from "../confirmation-modal-button";
+import GuarantorPicker, { GuarantorOption } from "../guarantor-picker";
 import HorizontalLayoutContainer from "../horizontal-layout-container";
 import LinkifyTextViewer from "../linkify-text-viewer";
 import PlaceholderWrapper from "../placeholder-wrapper";
@@ -33,6 +34,7 @@ function BookingCreationFinalizeView() {
   const bookingFormProps = useAppSelector(selectBookingFormProps);
   const createdBookings = useAppSelector(selectCreatedBookings);
   const { createBookings, loading } = useCreateBookings();
+  const [guarantor, setGuarantor] = useState<GuarantorOption | null>(null);
   const history = useHistory();
   const dispatch = useAppDispatch();
 
@@ -42,6 +44,9 @@ function BookingCreationFinalizeView() {
   const { title, bookingFormResponses } = bookingFormProps ?? {};
   const isValid =
     selectedVenue && newBookingPeriods && newBookingPeriods.length > 0 && title;
+  // older saved drafts may lack the setting; match the backend default (off)
+  const guarantorRequired = venueFormProps?.guarantorRequired ?? false;
+  const canSubmit = isValid && (!guarantorRequired || guarantor);
 
   const getConfirmBookingsModalProps: ConfirmationModalPropsGetter =
     useCallback(
@@ -60,6 +65,7 @@ function BookingCreationFinalizeView() {
               selectedVenue?.id === undefined ||
               !newBookingPeriods ||
               !title ||
+              (guarantorRequired && !guarantor) ||
               loading
             ) {
               return;
@@ -71,6 +77,7 @@ function BookingCreationFinalizeView() {
                 venueId: selectedVenue.id,
                 dateTimeRanges: newBookingPeriods,
                 formResponseData: bookingFormResponses ?? [],
+                guarantorEmail: (guarantorRequired && guarantor?.email) || "",
               });
 
               toast.success(
@@ -93,6 +100,8 @@ function BookingCreationFinalizeView() {
         newBookingPeriods,
         title,
         bookingFormResponses,
+        guarantor,
+        guarantorRequired,
         loading,
         dispatch,
         createBookings,
@@ -191,6 +200,20 @@ function BookingCreationFinalizeView() {
               )}
             </Grid>
           </LinkifyTextViewer>
+
+          {!createdBookings && guarantorRequired && (
+            <Form style={{ marginTop: "2em" }}>
+              <Form.Field required>
+                <label>Guarantor</label>
+                <GuarantorPicker value={guarantor} onChange={setGuarantor} />
+              </Form.Field>
+              {venueFormProps?.guarantorMessage && (
+                <p style={{ color: "grey", whiteSpace: "pre-wrap" }}>
+                  {venueFormProps.guarantorMessage}
+                </p>
+              )}
+            </Form>
+          )}
         </PlaceholderWrapper>
       </Segment>
 
@@ -222,7 +245,7 @@ function BookingCreationFinalizeView() {
               color="blue"
               content="Submit"
               loading={loading}
-              disabled={!isValid || loading}
+              disabled={!canSubmit || loading}
               getConfirmationModalProps={getConfirmBookingsModalProps}
             />
           </HorizontalLayoutContainer>

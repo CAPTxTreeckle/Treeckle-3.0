@@ -12,6 +12,8 @@ import {
   IC_CONTACT_NUMBER,
   IC_EMAIL,
   IC_NAME,
+  GUARANTOR_MESSAGE,
+  GUARANTOR_REQUIRED,
   IC_TELEGRAM_HANDLE,
   LABEL,
   NAME,
@@ -26,6 +28,7 @@ import {
   TYPE,
 } from "../../constants";
 import {
+  DEFAULT_GUARANTOR_MESSAGE,
   DEFAULT_SHORT_NOTICE_WARNING,
   useGetVenueCategories,
 } from "../../custom-hooks/api/venues-api";
@@ -100,6 +103,8 @@ const SCHEMA = yup.object().shape({
     )
     .notRequired(),
   [SHORT_NOTICE_ENABLED]: yup.boolean().required(),
+  [GUARANTOR_REQUIRED]: yup.boolean().required(),
+  [GUARANTOR_MESSAGE]: yup.string().trim().notRequired(),
   // the short notice fields are hidden when the warning is disabled, so they are only validated when enabled
   [SHORT_NOTICE_DAYS]: yup
     .number()
@@ -184,6 +189,8 @@ const DEFAULT_VALUES: VenueFormProps = {
   [IC_CONTACT_NUMBER]: "",
   [IC_TELEGRAM_HANDLE]: "",
   [BOOKING_FORM_FIELDS]: [],
+  [GUARANTOR_REQUIRED]: false,
+  [GUARANTOR_MESSAGE]: DEFAULT_GUARANTOR_MESSAGE,
   ...DEFAULT_SHORT_NOTICE_WARNING,
 };
 
@@ -198,6 +205,7 @@ function VenueDetailsForm({
   });
   const { handleSubmit, watch } = methods;
   const isShortNoticeEnabled = watch(SHORT_NOTICE_ENABLED);
+  const isGuarantorRequired = watch(GUARANTOR_REQUIRED);
   const { venueCategories, loading, getVenueCategories } =
     useGetVenueCategories();
   const sortedVenueCategories = useMemo(
@@ -335,6 +343,30 @@ function VenueDetailsForm({
                   onClick={showShortNoticePreview}
                 />
               </>
+            )}
+          </Segment>
+
+          <Segment>
+            <Header as={Form.Field}>
+              Guarantor
+              <Header.Subheader>
+                Bookers must name someone in the organization who logs in to
+                guarantee the booking before admins can review it.
+              </Header.Subheader>
+            </Header>
+
+            <RadioFormField
+              name={GUARANTOR_REQUIRED}
+              label="Require a guarantor for bookings"
+              type="toggle"
+            />
+
+            {isGuarantorRequired && (
+              <TextAreaFormField
+                label="Message shown to bookers"
+                name={GUARANTOR_MESSAGE}
+                placeholder="E.g. Please ask your block head or CCA president to guarantee this booking."
+              />
             )}
           </Segment>
 
