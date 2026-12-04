@@ -39,3 +39,20 @@ class UserSearchTests(TestCase):
 
     def test_short_query_returns_nothing(self):
         self.assertEqual(self.search("j"), [])
+
+    def test_matches_email_and_caps_results(self):
+        org = self.me.organization
+        for i in range(7):
+            User.objects.create(
+                organization=org,
+                name=f"Zed {i}",
+                email=f"zed{i}@x.com",
+                role=Role.RESIDENT,
+            )
+        results = self.search("zed")
+        self.assertEqual(len(results), 5)
+        self.assertEqual(self.search("jamie@x")[0]["email"], "jamie@x.com")
+
+    def test_wildcard_characters_are_literal(self):
+        self.assertEqual(self.search("%%"), [])
+        self.assertEqual(self.search("__"), [])

@@ -182,15 +182,10 @@ export function useSearchUsers() {
   >({ url: "/users/search", method: "get" }, { manual: true });
 
   const searchUsers = useCallback(
+    // throws on failure so the picker can say the search failed, not "No user found"
     async (q: string) => {
-      try {
-        const { data = [] } = await apiCall({ params: { q } });
-        return data;
-      } catch (error) {
-        // suggestions are optional; typing an email still works without them
-        console.error("GET /users/search error:", error);
-        return [];
-      }
+      const { data = [] } = await apiCall({ params: { q } });
+      return data;
     },
     [apiCall],
   );

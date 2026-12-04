@@ -91,11 +91,16 @@ function BookingsPage() {
                 current.filter((booking) => booking.id !== id),
               )
             }
+            onFailed={() => {
+              getBookings(updateBookingsAction).catch((error) =>
+                console.error(error),
+              );
+            }}
           />
         ),
       },
     ],
-    [guaranteeBookings],
+    [guaranteeBookings, getBookings],
   );
 
   useEffect(() => {

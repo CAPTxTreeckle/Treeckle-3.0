@@ -12,7 +12,7 @@ type Props = {
 
 function BookingDetailsView({
   className,
-  booking: { id, title, formResponseData },
+  booking: { id, title, formResponseData, guarantor },
 }: Props) {
   return (
     <LinkifyTextViewer>
@@ -29,6 +29,16 @@ function BookingDetailsView({
           </Grid.Column>
           <Grid.Column width="12">{title}</Grid.Column>
         </Grid.Row>
+        {guarantor && (
+          <Grid.Row>
+            <Grid.Column width="4">
+              <strong>Guarantor:</strong>
+            </Grid.Column>
+            <Grid.Column width="12">
+              {guarantor.name} ({guarantor.email})
+            </Grid.Column>
+          </Grid.Row>
+        )}
 
         <PlaceholderWrapper loading={!formResponseData} size="medium">
           {formResponseData?.flatMap(({ label, response, type }, index) => {

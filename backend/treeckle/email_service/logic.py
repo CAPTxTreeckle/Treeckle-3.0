@@ -7,7 +7,7 @@ from django.core.mail import get_connection, EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
 
-from treeckle.common.constants import DATE_TIME_FORMAT, SUPPORT_EMAIL
+from treeckle.common.constants import DATE_TIME_FORMAT, SUPPORT_EMAIL, TREECKLE_URL
 from venues.logic import get_booking_notification_subscriptions
 from users.models import UserInvite, User
 from bookings.models import Booking, BookingStatus
@@ -68,6 +68,55 @@ def send_user_invite_emails(user_invites: Iterable[UserInvite]):
     connection.send_messages(emails)
 
 
+def format_time_slots(bookings: Iterable[Booking]) -> list[str]:
+    time_slots = []
+    for booking in bookings:
+        start = booking.start_date_time + timedelta(hours=8)
+        end = booking.end_date_time + timedelta(hours=8)
+
+        time_slots.append(
+            f"{start.strftime(DATE_TIME_FORMAT)} - {end.strftime(DATE_TIME_FORMAT)}"
+        )
+    return time_slots
+
+
+def send_guarantor_request_email(bookings: Iterable[Booking]):
+    if not bookings or not bookings[0].guarantor:
+        return
+
+    booking = bookings[0]
+    guarantor = booking.guarantor
+    booker = booking.booker
+    venue = booking.venue
+
+    html_message = render_to_string(
+        "guarantor_request_email_template.html",
+        context={
+            "name": guarantor.name,
+            "booker_name": booker.name,
+            "booker_email": booker.email,
+            "organization": venue.organization.name,
+            "venue": venue.name,
+            "created_at": (booking.created_at + timedelta(hours=8)).strftime(
+                DATE_TIME_FORMAT
+            ),
+            "booking_title": booking.title,
+            "time_slots": format_time_slots(bookings),
+            "site_url": TREECKLE_URL,
+        },
+    )
+    plain_message = strip_tags(html_message)
+
+    subject = f"[{venue.name}] {booker.name} needs you to guarantee a booking"
+    email = EmailMultiAlternatives(
+        subject=subject, body=plain_message, to=[guarantor.email]
+    )
+    email.attach_alternative(html_message, "text/html")
+
+    connection = get_connection(fail_silently=True)
+    connection.send_messages([email])
+
+
 def send_created_booking_emails(bookings: Iterable[Booking]):
     if not bookings:
         return
@@ -79,14 +128,7 @@ def send_created_booking_emails(bookings: Iterable[Booking]):
     booking_title = booking.title
     status = booking.get_status_display()
 
-    time_slots = []
-    for booking in bookings:
-        start = booking.start_date_time + timedelta(hours=8)
-        end = booking.end_date_time + timedelta(hours=8)
-
-        time_slots.append(
-            f"{start.strftime(DATE_TIME_FORMAT)} - {end.strftime(DATE_TIME_FORMAT)}"
-        )
+    time_slots = format_time_slots(bookings)
 
     html_message = render_to_string(
         "created_booking_email_template.html",
@@ -104,9 +146,10 @@ def send_created_booking_emails(bookings: Iterable[Booking]):
     plain_message = strip_tags(html_message)
 
     subject = f"[{venue.name}] Your booking request has been created"
-    ## admins are only told once the guarantor has guaranteed the booking
+    ## admins are only told once the guarantor has guaranteed the booking;
+    ## the guarantor gets their own email (send_guarantor_request_email)
     if booking.status == BookingStatus.AWAITING_GUARANTEE:
-        cc_emails = [booking.guarantor.email] if booking.guarantor else []
+        cc_emails = []
     else:
         cc_emails = [
             subscription.email

@@ -43,7 +43,9 @@ class Booking(TimestampedModel):
     status = models.CharField(
         max_length=MAX_STATUS_LENGTH,
         choices=BookingStatus.choices,
-        default=BookingStatus.AWAITING_GUARANTEE,
+        ## create_bookings picks the real starting status; this only covers
+        ## bookings made elsewhere (e.g. the Django admin site), which have no guarantor
+        default=BookingStatus.PENDING,
     )
     form_response_data = models.JSONField()
 

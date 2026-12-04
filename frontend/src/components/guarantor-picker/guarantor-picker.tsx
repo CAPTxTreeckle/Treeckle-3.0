@@ -2,6 +2,8 @@ import clsx from "clsx";
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { useSearchUsers } from "../../custom-hooks/api/users-api";
+import { useAppSelector } from "../../redux/hooks";
+import { selectCurrentUserDisplayInfo } from "../../redux/slices/current-user-slice";
 import styles from "./guarantor-picker.module.scss";
 
 export type GuarantorOption = { name: string; email: string };
@@ -26,17 +28,26 @@ function GuarantorPicker({ value, onChange }: Props) {
   const { searchUsers } = useSearchUsers();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<GuarantorOption[]>([]);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [isOpen, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   // after removing the chip, put the cursor back in the search box
   const shouldFocusInput = useRef(false);
   const trimmedQuery = query.trim();
+  const self = useAppSelector(selectCurrentUserDisplayInfo);
+  // the search leaves you out, so explain why typing your own name finds nothing
+  const matchesSelf =
+    !!self &&
+    [self.name, self.email].some((field) =>
+      field?.toLowerCase().includes(trimmedQuery.toLowerCase()),
+    );
 
   // debounce so we don't hit the API on every keystroke
   useEffect(() => {
     if (trimmedQuery.length < 2) {
       setResults([]);
+      setSearchFailed(false);
       return;
     }
     let cancelled = false;
@@ -45,10 +56,17 @@ function GuarantorPicker({ value, onChange }: Props) {
         .then((users) => {
           if (!cancelled) {
             setResults(users);
+            setSearchFailed(false);
             setActiveIndex(0);
           }
         })
-        .catch((error) => console.error(error));
+        .catch((error) => {
+          console.error("GET /users/search error:", error);
+          if (!cancelled) {
+            setResults([]);
+            setSearchFailed(true);
+          }
+        });
     }, 250);
     return () => {
       cancelled = true;
@@ -173,7 +191,13 @@ function GuarantorPicker({ value, onChange }: Props) {
               </li>
             ))
           ) : (
-            <li className={styles.empty}>No user found</li>
+            <li className={styles.empty}>
+              {searchFailed
+                ? "Couldn't search right now. Please try again."
+                : matchesSelf
+                  ? "You can't be your own guarantor"
+                  : "No user found"}
+            </li>
           )}
         </ul>
       )}

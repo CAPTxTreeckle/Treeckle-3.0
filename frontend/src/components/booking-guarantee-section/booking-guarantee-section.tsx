@@ -5,14 +5,17 @@ import { useUpdateBookingStatus } from "../../custom-hooks/api/bookings-api";
 import { BookingData, BookingStatusAction } from "../../types/bookings";
 import { ApiResponseError, resolveApiError } from "../../utils/error-utils";
 import { displayDateTimeRange } from "../../utils/transform-utils";
+import ConfirmationModalButton from "../confirmation-modal-button";
 
 type Props = {
   bookings: BookingData[];
   // the page owns the list so the tab label can show its count
   onHandled: (bookingId: number) => void;
+  // reload the list, e.g. when the booker cancelled while this page was open
+  onFailed: () => void;
 };
 
-function BookingGuaranteeSection({ bookings, onHandled }: Props) {
+function BookingGuaranteeSection({ bookings, onHandled, onFailed }: Props) {
   const { updateBookingStatus, loading } = useUpdateBookingStatus();
 
   const onAction = async (id: number, action: BookingStatusAction) => {
@@ -26,6 +29,7 @@ function BookingGuaranteeSection({ bookings, onHandled }: Props) {
       onHandled(id);
     } catch (error) {
       resolveApiError(error as ApiResponseError);
+      onFailed();
     }
   };
 
@@ -56,18 +60,26 @@ function BookingGuaranteeSection({ bookings, onHandled }: Props) {
                     );
                   }}
                 />
-                <Button
+                {/* declining rejects the booking for good, so confirm first */}
+                <ConfirmationModalButton
                   compact
                   size="tiny"
                   basic
                   color="red"
                   content="Decline"
                   disabled={loading}
-                  onClick={() => {
-                    onAction(id, BookingStatusAction.Decline).catch((error) =>
-                      console.error(error),
-                    );
-                  }}
+                  getConfirmationModalProps={({ hideModal }) => ({
+                    title: "Decline Booking",
+                    content: `Decline "${title}" by ${booker.name}? The booking will be rejected and this cannot be undone.`,
+                    yesButtonProps: {
+                      onClick: () => {
+                        hideModal();
+                        onAction(id, BookingStatusAction.Decline).catch(
+                          (error) => console.error(error),
+                        );
+                      },
+                    },
+                  })}
                 />
               </List.Content>
               <List.Content>

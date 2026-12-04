@@ -34,7 +34,7 @@ class Migration(migrations.Migration):
                     ("REJECTED", "Rejected"),
                     ("CANCELLED", "Cancelled"),
                 ],
-                default="AWAITING_GUARANTEE",
+                default="PENDING",
                 max_length=18,
             ),
         ),

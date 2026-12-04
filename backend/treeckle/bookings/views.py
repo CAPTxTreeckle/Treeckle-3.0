@@ -11,7 +11,11 @@ from drf_spectacular.openapi import OpenApiResponse, OpenApiTypes
 
 from treeckle.common.exceptions import BadRequest
 from treeckle.common.parsers import parse_ms_timestamp_to_datetime
-from email_service.logic import send_created_booking_emails, send_updated_booking_emails
+from email_service.logic import (
+    send_created_booking_emails,
+    send_guarantor_request_email,
+    send_updated_booking_emails,
+)
 from users.permission_middlewares import check_access
 from users.logic import get_users
 from users.models import Role, User
@@ -325,14 +329,17 @@ class BookingsView(APIView):
         guarantor = None
         if venue.guarantor_required:
             guarantor_email = validated_data.get("guarantor_email", "")
-            guarantor = (
-                get_users(
-                    organization=requester.organization,
-                    email__iexact=guarantor_email,
-                ).first()
-                if guarantor_email
-                else None
-            )
+            ## e.g. the venue turned the setting on while this booking was a draft
+            if not guarantor_email:
+                raise BadRequest(
+                    detail="This venue now requires a guarantor. Please start the booking again.",
+                    code="missing_guarantor",
+                )
+
+            guarantor = get_users(
+                organization=requester.organization,
+                email__iexact=guarantor_email,
+            ).first()
 
             if guarantor is None:
                 raise BadRequest(
@@ -367,6 +374,7 @@ class BookingsView(APIView):
         )
 
         send_created_booking_emails(bookings=new_bookings)
+        send_guarantor_request_email(bookings=new_bookings)
 
         data = [booking_to_json(booking) for booking in new_bookings]
 
