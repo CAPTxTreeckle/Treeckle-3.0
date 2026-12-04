@@ -78,7 +78,8 @@ class DateTimeRangeSerializer(serializers.Serializer):
 class PostBookingSerializer(serializers.ModelSerializer):
     venue_id = serializers.IntegerField()
     date_time_ranges = DateTimeRangeSerializer(many=True, allow_empty=False)
-    guarantor_email = serializers.EmailField()
+    ## required only when the venue requires a guarantor (checked in the view)
+    guarantor_email = serializers.EmailField(required=False, allow_blank=True)
 
     class Meta:
         model = Booking

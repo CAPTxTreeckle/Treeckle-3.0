@@ -322,22 +322,29 @@ class BookingsView(APIView):
         except Venue.DoesNotExist:
             raise BadRequest(detail="Invalid venue", code="invalid_venue")
 
-        guarantor = get_users(
-            organization=requester.organization,
-            email__iexact=validated_data["guarantor_email"],
-        ).first()
-
-        if guarantor is None:
-            raise BadRequest(
-                detail="No user with that guarantor email in your organization.",
-                code="invalid_guarantor",
+        guarantor = None
+        if venue.guarantor_required:
+            guarantor_email = validated_data.get("guarantor_email", "")
+            guarantor = (
+                get_users(
+                    organization=requester.organization,
+                    email__iexact=guarantor_email,
+                ).first()
+                if guarantor_email
+                else None
             )
 
-        if guarantor == requester:
-            raise BadRequest(
-                detail="You can't be your own guarantor.",
-                code="self_guarantor",
-            )
+            if guarantor is None:
+                raise BadRequest(
+                    detail="No user with that guarantor email in your organization.",
+                    code="invalid_guarantor",
+                )
+
+            if guarantor == requester:
+                raise BadRequest(
+                    detail="You can't be your own guarantor.",
+                    code="self_guarantor",
+                )
 
         ## shape: [{start_date_time:, end_date_time:}]
         date_time_ranges = validated_data.get("date_time_ranges", [])

@@ -4,7 +4,6 @@ import { toast } from "react-toastify";
 import { Button, Form, Grid, Segment } from "semantic-ui-react";
 
 import { useCreateBookings } from "../../custom-hooks/api/bookings-api";
-import { useSearchUsers } from "../../custom-hooks/api/users-api";
 import useScrollToTop from "../../custom-hooks/use-scroll-to-top";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import {
@@ -17,7 +16,6 @@ import {
   selectSelectedVenue,
   successBookingFormSubmissionAction,
 } from "../../redux/slices/booking-creation-slice";
-import { selectCurrentUserDisplayInfo } from "../../redux/slices/current-user-slice";
 import { DASHBOARD_PATH } from "../../routes/paths";
 import { FieldType } from "../../types/venues";
 import { ApiResponseError, resolveApiError } from "../../utils/error-utils";
@@ -25,6 +23,7 @@ import { displayDateTimeRange } from "../../utils/transform-utils";
 import BookingCreationErrorAlert from "../booking-creation-error-alert";
 import { ConfirmationModalPropsGetter } from "../confirmation-modal";
 import ConfirmationModalButton from "../confirmation-modal-button";
+import GuarantorPicker, { GuarantorOption } from "../guarantor-picker";
 import HorizontalLayoutContainer from "../horizontal-layout-container";
 import LinkifyTextViewer from "../linkify-text-viewer";
 import PlaceholderWrapper from "../placeholder-wrapper";
@@ -35,53 +34,19 @@ function BookingCreationFinalizeView() {
   const bookingFormProps = useAppSelector(selectBookingFormProps);
   const createdBookings = useAppSelector(selectCreatedBookings);
   const { createBookings, loading } = useCreateBookings();
-  const { email: ownEmail } =
-    useAppSelector(selectCurrentUserDisplayInfo) ?? {};
-  const [guarantorEmail, setGuarantorEmail] = useState("");
-  const trimmedGuarantorEmail = guarantorEmail.trim();
-  const isGuarantorEmailValid = /^\S+@\S+\.\S+$/.test(trimmedGuarantorEmail);
-  let guarantorError: string | undefined;
-  if (
-    ownEmail &&
-    trimmedGuarantorEmail.toLowerCase() === ownEmail.toLowerCase()
-  ) {
-    guarantorError = "You can't be your own guarantor";
-  } else if (trimmedGuarantorEmail.includes("@") && !isGuarantorEmailValid) {
-    // no error while typing a name to search; only once it looks like an email
-    guarantorError = "Enter a valid email";
-  }
-  const { searchUsers } = useSearchUsers();
-  const [guarantorSuggestions, setGuarantorSuggestions] = useState<
-    { name: string; email: string }[]
-  >([]);
+  const [guarantor, setGuarantor] = useState<GuarantorOption | null>(null);
   const history = useHistory();
   const dispatch = useAppDispatch();
 
   useScrollToTop();
 
-  // debounce so we don't hit the API on every keystroke
-  useEffect(() => {
-    if (trimmedGuarantorEmail.length < 2) {
-      setGuarantorSuggestions([]);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      searchUsers(trimmedGuarantorEmail)
-        .then((users) => !cancelled && setGuarantorSuggestions(users))
-        .catch((error) => console.error(error));
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [trimmedGuarantorEmail, searchUsers]);
-
   const { venueFormProps } = selectedVenue ?? {};
   const { title, bookingFormResponses } = bookingFormProps ?? {};
   const isValid =
     selectedVenue && newBookingPeriods && newBookingPeriods.length > 0 && title;
-  const canSubmit = isValid && isGuarantorEmailValid && !guarantorError;
+  // older saved drafts may lack the setting; match the backend default (off)
+  const guarantorRequired = venueFormProps?.guarantorRequired ?? false;
+  const canSubmit = isValid && (!guarantorRequired || guarantor);
 
   const getConfirmBookingsModalProps: ConfirmationModalPropsGetter =
     useCallback(
@@ -100,7 +65,7 @@ function BookingCreationFinalizeView() {
               selectedVenue?.id === undefined ||
               !newBookingPeriods ||
               !title ||
-              !trimmedGuarantorEmail ||
+              (guarantorRequired && !guarantor) ||
               loading
             ) {
               return;
@@ -112,7 +77,7 @@ function BookingCreationFinalizeView() {
                 venueId: selectedVenue.id,
                 dateTimeRanges: newBookingPeriods,
                 formResponseData: bookingFormResponses ?? [],
-                guarantorEmail: trimmedGuarantorEmail,
+                guarantorEmail: (guarantorRequired && guarantor?.email) || "",
               });
 
               toast.success(
@@ -135,7 +100,8 @@ function BookingCreationFinalizeView() {
         newBookingPeriods,
         title,
         bookingFormResponses,
-        trimmedGuarantorEmail,
+        guarantor,
+        guarantorRequired,
         loading,
         dispatch,
         createBookings,
@@ -235,29 +201,17 @@ function BookingCreationFinalizeView() {
             </Grid>
           </LinkifyTextViewer>
 
-          {!createdBookings && (
+          {!createdBookings && guarantorRequired && (
             <Form style={{ marginTop: "2em" }}>
-              <Form.Input
-                required
-                type="text"
-                inputMode="email"
-                label="Guarantor email"
-                placeholder="Type a name or email"
-                list="guarantor-suggestions"
-                autoComplete="off"
-                value={guarantorEmail}
-                onChange={(_, { value }) => setGuarantorEmail(value)}
-                error={guarantorError}
-              />
-              <datalist id="guarantor-suggestions">
-                {guarantorSuggestions.map(({ name, email }) => (
-                  <option key={email} value={email} label={name} />
-                ))}
-              </datalist>
-              <p style={{ color: "grey" }}>
-                Someone in your organization who vouches for this booking. They
-                must log in and guarantee it before admins can review it.
-              </p>
+              <Form.Field required>
+                <label>Guarantor</label>
+                <GuarantorPicker value={guarantor} onChange={setGuarantor} />
+              </Form.Field>
+              {venueFormProps?.guarantorMessage && (
+                <p style={{ color: "grey", whiteSpace: "pre-wrap" }}>
+                  {venueFormProps.guarantorMessage}
+                </p>
+              )}
             </Form>
           )}
         </PlaceholderWrapper>

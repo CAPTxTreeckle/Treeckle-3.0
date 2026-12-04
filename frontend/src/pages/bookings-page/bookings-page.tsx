@@ -1,6 +1,6 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, Icon, Popup } from "semantic-ui-react";
+import { Button, Icon, Label, Popup } from "semantic-ui-react";
 import { useMediaQuery } from "react-responsive";
 
 import BookingGuaranteeSection from "../../components/booking-guarantee-section";
@@ -22,17 +22,7 @@ import {
 } from "../../redux/slices/bookings-slice";
 import { selectCurrentUserDisplayInfo } from "../../redux/slices/current-user-slice";
 import { BOOKINGS_CREATION_PATH } from "../../routes/paths";
-
-const OPTIONS: TabOption[] = [
-  {
-    name: "Table",
-    pane: <BookingUserTable />,
-  },
-  {
-    name: "Calendar",
-    pane: <BookingUserCalendar />,
-  },
-];
+import { BookingData, BookingStatus } from "../../types/bookings";
 
 function BookingsPage() {
   const { name } = useAppSelector(selectCurrentUserDisplayInfo) ?? {};
@@ -40,6 +30,8 @@ function BookingsPage() {
   const isTabletOrLarger = useMediaQuery({ query: "(min-width: 768px)" });
 
   const { getBookings: _getBookings } = useGetBookings();
+  const { getBookings: getGuaranteeBookings } = useGetBookings();
+  const [guaranteeBookings, setGuaranteeBookings] = useState<BookingData[]>([]);
   const loading = useAppSelector(selectBookingsLoadingState);
   const { id: userId } =
     useDeepEqualAppSelector(selectCurrentUserDisplayInfo) ?? {};
@@ -51,10 +43,59 @@ function BookingsPage() {
   const getBookings = useCallback(
     async (bookingsAction: typeof setBookingsAction) => {
       dispatch(bookingsAction({ loading: true }));
-      const bookings = await _getBookings({ queryParams: { userId } });
+      const [bookings, toGuarantee] = await Promise.all([
+        _getBookings({ queryParams: { userId } }),
+        getGuaranteeBookings({
+          queryParams: {
+            guarantorId: userId,
+            statuses: [BookingStatus.AwaitingGuarantee],
+          },
+        }),
+      ]);
       dispatch(bookingsAction({ bookings, loading: false }));
+      setGuaranteeBookings(toGuarantee);
     },
-    [_getBookings, dispatch, userId],
+    [_getBookings, getGuaranteeBookings, dispatch, userId],
+  );
+
+  const tabOptions: TabOption[] = useMemo(
+    () => [
+      {
+        name: "Table",
+        pane: <BookingUserTable />,
+      },
+      {
+        name: "Calendar",
+        pane: <BookingUserCalendar />,
+      },
+      {
+        key: "guarantee",
+        name: guaranteeBookings.length
+          ? `Guarantor requests (${guaranteeBookings.length})`
+          : "Guarantor requests",
+        label: (
+          <>
+            Guarantor Requests
+            {guaranteeBookings.length > 0 && (
+              <Label color="yellow" circular size="small">
+                {guaranteeBookings.length}
+              </Label>
+            )}
+          </>
+        ),
+        pane: (
+          <BookingGuaranteeSection
+            bookings={guaranteeBookings}
+            onHandled={(id) =>
+              setGuaranteeBookings((current) =>
+                current.filter((booking) => booking.id !== id),
+              )
+            }
+          />
+        ),
+      },
+    ],
+    [guaranteeBookings],
   );
 
   useEffect(() => {
@@ -70,7 +111,6 @@ function BookingsPage() {
         queries or if you have found any bugs, please contact us at
         treeckle@googlegroups.com.
       </p>
-      <BookingGuaranteeSection />
       <h1>
         <HorizontalLayoutContainer align="center">
           <span>My Bookings</span>
@@ -108,7 +148,7 @@ function BookingsPage() {
 
       {isTabletOrLarger ? <div /> : <br />}
 
-      <Tab options={OPTIONS} showTitle={false} />
+      <Tab options={tabOptions} showTitle={false} />
     </>
   );
 }

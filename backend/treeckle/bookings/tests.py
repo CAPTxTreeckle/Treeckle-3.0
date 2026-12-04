@@ -176,6 +176,7 @@ class BookingGuarantorTests(TestCase):
             name="Room",
             category=category,
             form_field_data=[],
+            guarantor_required=True,
         )
         ## 10am-11am Singapore time, outside blocked hours
         self.start = datetime.combine(
@@ -230,6 +231,20 @@ class BookingGuarantorTests(TestCase):
         booking = Booking.objects.get()
         self.assertEqual(booking.status, BookingStatus.AWAITING_GUARANTEE)
         self.assertEqual(booking.guarantor, self.guarantor)
+
+    def test_venue_without_guarantor_goes_straight_to_pending(self):
+        self.venue.guarantor_required = False
+        self.venue.save()
+        response = self.post_booking("")
+        self.assertEqual(response.status_code, 201, response.content)
+        booking = Booking.objects.get()
+        self.assertEqual(booking.status, BookingStatus.PENDING)
+        self.assertIsNone(booking.guarantor)
+
+    def test_missing_guarantor_rejected_when_venue_requires_one(self):
+        response = self.post_booking("")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Booking.objects.exists())
 
     def test_booker_cannot_be_own_guarantor(self):
         response = self.post_booking("booker@example.com")

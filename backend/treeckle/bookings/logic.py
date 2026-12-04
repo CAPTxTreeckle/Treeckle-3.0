@@ -351,7 +351,7 @@ def create_bookings(
     venue: Venue,
     new_date_time_intervals: Iterable[DateTimeInterval],
     form_response_data: list[dict],
-    guarantor: User,
+    guarantor: Optional[User],
 ) -> Sequence[Booking]:
     if not new_date_time_intervals:
         return []
@@ -373,6 +373,10 @@ def create_bookings(
             title=title,
             booker=booker,
             guarantor=guarantor,
+            ## no guarantor needed: go straight to the admins
+            status=(
+                BookingStatus.AWAITING_GUARANTEE if guarantor else BookingStatus.PENDING
+            ),
             venue=venue,
             start_date_time=date_time_interval.start,
             end_date_time=date_time_interval.end,

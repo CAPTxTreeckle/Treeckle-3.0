@@ -5,6 +5,8 @@ import {
   EMAIL,
   FORM_FIELD_DATA,
   FULL_DETAILS,
+  GUARANTOR_MESSAGE,
+  GUARANTOR_REQUIRED,
   IC_CONTACT_NUMBER,
   IC_EMAIL,
   IC_NAME,
@@ -37,6 +39,8 @@ export type VenuePostData = {
   [IC_CONTACT_NUMBER]: string;
   [IC_TELEGRAM_HANDLE]: string;
   [FORM_FIELD_DATA]: BookingFormFieldProps[];
+  [GUARANTOR_REQUIRED]: boolean;
+  [GUARANTOR_MESSAGE]: string;
 } & ShortNoticeWarningProps;
 
 export type VenuePutData = VenuePostData;
@@ -78,6 +82,8 @@ export type VenueFormProps = {
   [IC_CONTACT_NUMBER]: string;
   [IC_TELEGRAM_HANDLE]: string;
   [BOOKING_FORM_FIELDS]?: BookingFormFieldProps[];
+  [GUARANTOR_REQUIRED]: boolean;
+  [GUARANTOR_MESSAGE]: string;
 } & ShortNoticeWarningProps;
 
 export type VenueViewProps = BaseData & {
