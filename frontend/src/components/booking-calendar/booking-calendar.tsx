@@ -68,11 +68,18 @@ type Props = Omit<
       choice?: RepeatSettings["choice"],
       endOn?: string,
     ) => Promise<void>;
+    onRemoveEvent: (event: CalendarBooking) => void;
     onSelectSlot: (slot: SlotInfo) => CalendarBooking | void;
   }>;
 
 function BookingCalendar(props: Props) {
-  const { onRepeatSlot, onSelectEvent, onSelectSlot, ...calendarProps } = props;
+  const {
+    onRepeatSlot,
+    onSelectEvent,
+    onSelectSlot,
+    onRemoveEvent,
+    ...calendarProps
+  } = props;
   const [repeatEvent, setRepeatEvent] = useState<CalendarBooking | null>(null);
   const currentEvent = !repeatEvent
     ? null
@@ -113,6 +120,7 @@ function BookingCalendar(props: Props) {
               <CalendarBookingEvent
                 {...eventProps}
                 hidePopup={!!onRepeatSlot}
+                onRemoveEvent={onRemoveEvent}
               />
             ),
             toolbar: CalendarToolbar,
