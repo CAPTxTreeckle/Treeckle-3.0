@@ -119,7 +119,11 @@ function BookingCalendar(props: Props) {
             event: (eventProps) => (
               <CalendarBookingEvent
                 {...eventProps}
-                hidePopup={!!onRepeatSlot}
+                hidePopup={
+                  !!onRepeatSlot &&
+                  !!eventProps.event.draft &&
+                  !eventProps.event.status
+                }
                 onRemoveEvent={onRemoveEvent}
               />
             ),
@@ -139,7 +143,8 @@ function BookingCalendar(props: Props) {
             onRepeatSlot ? () => "" : calendarProps.tooltipAccessor
           }
           onSelectEvent={(event, mouseEvent) => {
-            if (onRepeatSlot) setRepeatEvent(event);
+            if (onRepeatSlot)
+              setRepeatEvent(event.draft && !event.status ? event : null);
             onSelectEvent?.(event, mouseEvent);
           }}
           onSelectSlot={(slot) => {
@@ -153,7 +158,7 @@ function BookingCalendar(props: Props) {
         <aside className={repeatStyles.sidebar} aria-label="Repeat booking">
           <h3>Repeat booking</h3>
           <p>
-            Select a booking on the calendar to open its repeat settings here.
+            Select a new booking in your draft to open its repeat settings here.
           </p>
           <p>
             Drag to select a new booking period to open the repeat settings

@@ -162,13 +162,10 @@ export default function useBookingCreationCalendarState({
           booking.draft?.start === start.getTime() &&
           booking.draft?.end === end.getTime(),
       );
-      const draft = source?.draft ?? {
-        ...draftSeriesFor({
-          startDateTime: start.getTime(),
-          endDateTime: end.getTime(),
-        }),
-        includesOriginal: false,
-      };
+      // Only bookings in this creation draft can be repeated. Existing
+      // calendar bookings are read-only, regardless of who booked them.
+      if (!source?.draft || source.status) return;
+      const draft = source.draft;
       const repeat: RepeatSettings = {
         choice: choice ?? rule.frequency,
         count: occurrences,

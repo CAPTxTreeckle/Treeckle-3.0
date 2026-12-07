@@ -321,6 +321,10 @@ function BookingCreationTimeSlotSelector() {
                   color="teal"
                   content={label}
                   onClick={(e) => onSelectEvent(booking, e, true)}
+                  onRemove={(e) => {
+                    e.stopPropagation();
+                    removeNewBooking(booking);
+                  }}
                 />
               );
             })}
