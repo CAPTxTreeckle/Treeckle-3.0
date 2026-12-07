@@ -261,7 +261,7 @@ describe("repeat conflicts", () => {
       endDateTime: original.endDateTime + 1800000,
     };
     const periods = [...remaining, replacement];
-    const snapshot = JSON.parse(JSON.stringify(periods));
+    const snapshot: unknown = JSON.parse(JSON.stringify(periods));
     expect(() =>
       replaceDraftSeries(periods, draftSeriesFor(replacement), weekly),
     ).toThrow("There is a clash with another booking");
@@ -273,7 +273,7 @@ describe("repeat conflicts", () => {
       ...weekly,
       count: 1,
     });
-    const snapshot = JSON.parse(JSON.stringify(first));
+    const snapshot: unknown = JSON.parse(JSON.stringify(first));
     const conflict = {
       startDateTime: original.startDateTime + 14 * 86400000,
       endDateTime: original.endDateTime + 14 * 86400000,
@@ -307,7 +307,7 @@ describe("recreating the deleted first booking", () => {
     expect(recreated.draft.id).not.toBe(series.id);
     expect(recreated.draft.repeat).toBeUndefined();
     const selections = [...remaining, recreated];
-    const snapshot = JSON.parse(JSON.stringify(selections));
+    const snapshot: unknown = JSON.parse(JSON.stringify(selections));
     expect(() =>
       replaceDraftSeries(selections, recreated.draft, weekly),
     ).toThrow("There is a clash with another booking");
