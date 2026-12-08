@@ -178,7 +178,13 @@ export const selectSelectedVenue = createSelector(
 );
 export const selectNewBookingPeriods = createSelector(
   selectBookingCreation,
-  ({ newBookingPeriods }) => newBookingPeriods,
+  ({ newBookingPeriods }) =>
+    newBookingPeriods
+      ? [...newBookingPeriods].sort(
+          (a, b) =>
+            a.startDateTime - b.startDateTime || a.endDateTime - b.endDateTime,
+        )
+      : null,
 );
 export const selectBookingFormProps = createSelector(
   selectBookingCreation,

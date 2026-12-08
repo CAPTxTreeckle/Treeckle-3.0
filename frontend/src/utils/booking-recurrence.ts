@@ -20,7 +20,14 @@ export type RepeatRule = {
   monthDays?: number[];
   months?: number[];
 };
-export const MAX_REPEAT_COUNT = 15;
+export const MAX_REPEAT_WEEKS = 20;
+export const MAX_REPEAT_COUNT = MAX_REPEAT_WEEKS * 7;
+export const REPEAT_LIMIT_MESSAGE =
+  "Repeats cannot extend beyond 20 weeks from the first booking.";
+
+export function getMaximumRepeatEndDate(start: Date): Date {
+  return endOfDay(addWeeks(start, MAX_REPEAT_WEEKS));
+}
 export const MAX_REPEAT_INTERVAL = 52;
 
 /** Additional occurrences, excluding the original. Nonexistent month/leap dates are skipped. */
@@ -37,6 +44,13 @@ export function getBookingRecurrences(
     end <= start
   )
     throw new Error("Choose a valid booking period.");
+  if (!["daily", "weekly", "monthly", "yearly"].includes(rule.frequency))
+    throw new Error("Choose a valid repeat frequency.");
+  if (until && (!Number.isFinite(until.getTime()) || until < start))
+    throw new Error("Choose an end date on or after the booking starts.");
+  const maximumEndDate = getMaximumRepeatEndDate(start);
+  if (until && until > maximumEndDate) throw new Error(REPEAT_LIMIT_MESSAGE);
+  const horizon = until ?? maximumEndDate;
   if (
     !until &&
     (!Number.isInteger(count) || count < 1 || count > MAX_REPEAT_COUNT)
@@ -78,10 +92,7 @@ export function getBookingRecurrences(
   if (until) count = Infinity;
   const output: DateRange[] = [];
   const append = (date: Date) => {
-    if (date <= start || output.length === count || (until && date > until))
-      return;
-    if (output.length >= 10000)
-      throw new Error("Choose an earlier end date (maximum 10,000 repeats).");
+    if (date <= start || output.length === count || date > horizon) return;
     output.push({
       start: date,
       end: addDays(end, differenceInCalendarDays(date, start)),
@@ -90,7 +101,7 @@ export function getBookingRecurrences(
   if (rule.frequency === "weekly") {
     const anchor = startOfWeek(start, { weekStartsOn: 0 });
     for (let cycle = 0; output.length < count; cycle++) {
-      if (until && addWeeks(anchor, cycle * rule.interval) > until) break;
+      if (addWeeks(anchor, cycle * rule.interval) > horizon) break;
       for (const day of days) {
         const date = addDays(addWeeks(anchor, cycle * rule.interval), day);
         date.setHours(
@@ -105,19 +116,16 @@ export function getBookingRecurrences(
   } else if (rule.frequency === "daily") {
     for (let cycle = 1; output.length < count; cycle++) {
       const date = addDays(start, cycle * rule.interval);
-      if (until && date > until) break;
+      if (date > horizon) break;
       append(date);
     }
   } else {
-    // A Gregorian cycle is 400 years; bound impossible combinations such as
-    // every February on the 31st instead of searching indefinitely.
-    const MAX_CYCLES = 4800;
-    for (let cycle = 0; output.length < count && cycle < MAX_CYCLES; cycle++) {
+    for (let cycle = 0; output.length < count; cycle++) {
       if (rule.frequency === "monthly") {
         const anchor = new Date(start);
         anchor.setDate(1);
         const month = addMonths(anchor, cycle * rule.interval);
-        if (until && month > until) break;
+        if (month > horizon) break;
         for (const day of monthDays) {
           const date = new Date(month);
           date.setDate(day);
@@ -125,7 +133,7 @@ export function getBookingRecurrences(
         }
       } else if (rule.frequency === "yearly") {
         const year = start.getFullYear() + cycle * rule.interval;
-        if (until && year > until.getFullYear()) break;
+        if (year > horizon.getFullYear()) break;
         for (const month of months) {
           const date = new Date(start);
           date.setFullYear(year, month, getDate(start));
@@ -134,11 +142,8 @@ export function getBookingRecurrences(
         }
       }
     }
-    if (!until && output.length < count)
-      throw new Error(
-        "These dates do not occur at the selected interval. Choose other dates or months.",
-      );
   }
+  if (!until && output.length < count) throw new Error(REPEAT_LIMIT_MESSAGE);
   return output;
 }
 

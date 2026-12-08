@@ -52,7 +52,7 @@ function BookingCreationTimeSlotSelector() {
       getRepeatConflicts({
         queryParams: {
           venueId,
-          statuses: [BookingStatus.Approved],
+          statuses: [BookingStatus.Approved, BookingStatus.Pending],
           startDateTime,
           endDateTime,
         },
@@ -297,7 +297,8 @@ function BookingCreationTimeSlotSelector() {
               <strong>Note:</strong> You are <strong>not</strong> allowed to
               make <Label as="span" color="teal" content="New" /> bookings which
               overlap with existing{" "}
-              <Label as="span" color="green" content="Approved" /> bookings.
+              <Label as="span" color="green" content="Approved" /> or{" "}
+              <Label as="span" color="orange" content="Pending" /> bookings.
             </p>
           </Message.Content>
         </Message>

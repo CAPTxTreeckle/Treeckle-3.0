@@ -67,6 +67,7 @@ type Props = Omit<
       rule?: RepeatRule,
       choice?: RepeatSettings["choice"],
       endOn?: string,
+      signal?: AbortSignal,
     ) => Promise<void>;
     onRemoveEvent: (event: CalendarBooking) => void;
     onSelectSlot: (slot: SlotInfo) => CalendarBooking | void;
@@ -170,7 +171,7 @@ function BookingCalendar(props: Props) {
         <CalendarBookingRepeatSidebar
           key={
             sidebarEvent.draft
-              ? `${sidebarEvent.draft.id}:${sidebarEvent.draft.start}:${sidebarEvent.draft.repeat?.endOn}`
+              ? `${sidebarEvent.draft.id}:${sidebarEvent.draft.start}:${sidebarEvent.draft.repeat?.choice ?? "never"}:${sidebarEvent.draft.repeat?.endOn}`
               : `${sidebarEvent.start.getTime()}-${sidebarEvent.end.getTime()}-${sidebarEvent.title}`
           }
           event={sidebarEvent}

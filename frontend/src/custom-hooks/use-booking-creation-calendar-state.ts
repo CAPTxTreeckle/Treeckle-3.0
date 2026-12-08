@@ -118,7 +118,9 @@ export default function useBookingCreationCalendarState({
         !overlapsBlockedHours(selectingRange) &&
         !allBookings.some(
           ({ start, end, status }) =>
-            (!status || status === BookingStatus.Approved) &&
+            (!status ||
+              status === BookingStatus.Approved ||
+              status === BookingStatus.Pending) &&
             areIntervalsOverlapping(
               selectingRange,
               { start, end },
@@ -156,7 +158,9 @@ export default function useBookingCreationCalendarState({
       rule: RepeatRule = { frequency: "weekly", interval: 1 },
       choice?: RepeatSettings["choice"],
       endOn?: string,
+      signal?: AbortSignal,
     ) => {
+      if (signal?.aborted) return;
       const source = newBookings.find(
         (booking) =>
           booking.draft?.start === start.getTime() &&
@@ -173,37 +177,39 @@ export default function useBookingCreationCalendarState({
         rule,
       };
       const request = ++repeatRequest.current;
-      const approvedPeriods = existingCalendarBookings
-        .filter((booking) => booking.status === BookingStatus.Approved)
-        .map((booking) => ({
-          startDateTime: booking.start.getTime(),
-          endDateTime: booking.end.getTime(),
-        }));
-      let updated = replaceDraftSeries(
-        newBookingPeriods,
-        draft,
-        repeat,
-        approvedPeriods,
-      );
+      // Check draft conflicts locally, then use a fresh server response for
+      // submitted bookings: a previously loaded pending request may be cancelled.
+      let updated = replaceDraftSeries(newBookingPeriods, draft, repeat);
       const candidates = updated.filter(
         (period) => period.draft?.id === draft.id,
       );
       if (repeat.choice !== "never" && candidates.length) {
+        const validateFutureDates = () => {
+          if (candidates.some((period) => period.startDateTime <= Date.now()))
+            throw new Error(
+              "One or more selected time slots are in the past. Remove them before repeating this booking.",
+            );
+        };
+        validateFutureDates();
         const bookings = await getRepeatBookings(
           Math.min(...candidates.map((period) => period.startDateTime)),
           Math.max(...candidates.map((period) => period.endDateTime)),
         );
-        if (
-          request !== repeatRequest.current ||
-          latestPeriods.current !== newBookingPeriods
-        )
-          return;
+        if (signal?.aborted || request !== repeatRequest.current) return;
+        if (latestPeriods.current !== newBookingPeriods) {
+          throw new Error(
+            "The selected bookings changed while checking for clashes. The repeat was not applied. Please try again.",
+          );
+        }
+        validateFutureDates();
         updated = replaceDraftSeries(
           newBookingPeriods,
           draft,
           repeat,
           bookings.filter(
-            (booking) => booking.status === BookingStatus.Approved,
+            (booking) =>
+              booking.status === BookingStatus.Approved ||
+              booking.status === BookingStatus.Pending,
           ),
         );
       }
@@ -212,7 +218,6 @@ export default function useBookingCreationCalendarState({
     [
       newBookings,
       getRepeatBookings,
-      existingCalendarBookings,
       newBookingPeriods,
       didUpdateNewBookingPeriods,
       toCalendarBookings,

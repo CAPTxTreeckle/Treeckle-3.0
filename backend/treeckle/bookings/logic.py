@@ -304,11 +304,16 @@ def get_booking_analytics(
 def get_valid_new_date_time_intervals(
     venue: Venue, new_date_time_intervals: Iterable[DateTimeInterval]
 ) -> Sequence[DateTimeInterval]:
+    new_date_time_intervals = list(new_date_time_intervals)
+    if not new_date_time_intervals:
+        return []
     min_start_date_time = min(new_date_time_intervals).start
     max_end_date_time = max(new_date_time_intervals).end
 
     existing_bookings_within_range = (
-        get_bookings(venue=venue, status=BookingStatus.APPROVED)
+        get_bookings(
+            venue=venue, status__in=[BookingStatus.APPROVED, BookingStatus.PENDING]
+        )
         .exclude(end_date_time__lte=min_start_date_time)
         .exclude(start_date_time__gte=max_end_date_time)
     )
@@ -318,23 +323,29 @@ def get_valid_new_date_time_intervals(
         for booking in existing_bookings_within_range
     )
 
-    date_time_intervals = set(existing_date_time_intervals) | set(
-        new_date_time_intervals
-    )
+    # Legacy pending requests can overlap each other. Preserve the furthest
+    # occupied end time so nested requests cannot hide a clash with a new slot.
+    requested = list(new_date_time_intervals)
+    timeline = sorted(list(existing_date_time_intervals) + requested)
+    latest_existing_end = None
+    latest_new_end = None
+    for interval in timeline:
+        if latest_new_end is not None and interval.start < latest_new_end:
+            return []
+        if interval.is_new:
+            if latest_existing_end is not None and interval.start < latest_existing_end:
+                return []
+            latest_new_end = interval.end
+        else:
+            latest_existing_end = (
+                max(latest_existing_end, interval.end)
+                if latest_existing_end is not None
+                else interval.end
+            )
+    return requested
 
-    valid_date_time_intervals = get_non_overlapping_date_time_intervals(
-        date_time_intervals
-    )
 
-    valid_new_date_time_intervals = [
-        date_time_interval
-        for date_time_interval in valid_date_time_intervals
-        if date_time_interval.is_new
-    ]
-
-    return valid_new_date_time_intervals
-
-
+@transaction.atomic
 def create_bookings(
     title: str,
     booker: User,
@@ -342,8 +353,18 @@ def create_bookings(
     new_date_time_intervals: Iterable[DateTimeInterval],
     form_response_data: list[dict],
 ) -> Sequence[Booking]:
+    # Materialize once: validation must not consume a generator before creation.
+    new_date_time_intervals = list(new_date_time_intervals)
     if not new_date_time_intervals:
         return []
+
+    Venue.objects.select_for_update().get(pk=venue.pk)
+    now = timezone.now()
+    if any(interval.start <= now for interval in new_date_time_intervals):
+        raise BadRequest(
+            detail="One or more selected time slots are in the past. No bookings were created.",
+            code="past_booking_period",
+        )
 
     if any(
         overlaps_blocked_hours(date_time_interval)
@@ -357,6 +378,15 @@ def create_bookings(
     valid_new_date_time_intervals = get_valid_new_date_time_intervals(
         venue=venue, new_date_time_intervals=new_date_time_intervals
     )
+    if len(valid_new_date_time_intervals) != len(new_date_time_intervals):
+        raise BadRequest(
+            detail=(
+                "There is a clash with another booking. No bookings were created. "
+                "Please review your selected time slots."
+            ),
+            code="booking_clash",
+        )
+
     bookings_to_be_created = (
         Booking(
             title=title,
@@ -378,6 +408,10 @@ def create_bookings(
 def update_booking_status(
     booking: Booking, action: BookingStatusAction, user: User
 ) -> tuple[Sequence[Booking], dict[int, BookingStatus]]:
+    # Share the submission lock so an approval cannot race a new request,
+    # and reload status after waiting rather than trusting a stale view object.
+    Venue.objects.select_for_update().get(pk=booking.venue_id)
+    booking.refresh_from_db()
     current_booking_status = booking.status
 
     ## cannot update status for cancelled booking
@@ -419,6 +453,21 @@ def update_booking_status(
         raise BadRequest(
             detail=f"The booking has already been {current_booking_status.lower()}.",
             code="same_status_booking_update",
+        )
+
+    if booking.status == BookingStatus.PENDING and (
+        get_bookings(
+            venue=booking.venue,
+            status__in=[BookingStatus.APPROVED, BookingStatus.PENDING],
+        )
+        .exclude(pk=booking.pk)
+        .exclude(end_date_time__lte=booking.start_date_time)
+        .exclude(start_date_time__gte=booking.end_date_time)
+        .exists()
+    ):
+        raise BadRequest(
+            detail="Cannot return booking to pending because it clashes with another pending or approved booking.",
+            code="clashing_active_bookings",
         )
 
     ## immediately update if new status is not APPROVED
@@ -476,6 +525,14 @@ def bulk_update_booking_status(
 ) -> tuple[list[Booking], dict[int, BookingStatus]]:
 
     bookings_to_update = get_bookings(id__in=booking_ids)
+    # Acquire all venue locks in one order to avoid cross-venue bulk deadlocks.
+    list(
+        Venue.objects.filter(
+            pk__in=bookings_to_update.values_list("venue_id", flat=True)
+        )
+        .order_by("pk")
+        .select_for_update()
+    )
 
     all_updated_bookings_dict = {}
     master_status_mapping = {}

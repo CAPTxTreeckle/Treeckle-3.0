@@ -9,6 +9,8 @@ import { Button, Dropdown } from "semantic-ui-react";
 import type { CalendarBooking } from "../booking-calendar";
 import {
   MAX_REPEAT_INTERVAL,
+  MAX_REPEAT_WEEKS,
+  getMaximumRepeatEndDate,
   RepeatFrequency,
   RepeatRule,
 } from "../../utils/booking-recurrence";
@@ -66,6 +68,7 @@ type Props = {
     rule?: RepeatRule,
     choice?: RepeatSettings["choice"],
     endOn?: string,
+    signal?: AbortSignal,
   ) => Promise<void>;
 };
 
@@ -74,6 +77,11 @@ export default function CalendarBookingRepeatSidebar({
   onClose,
   onRepeatSlot,
 }: Props) {
+  const maximumEndDate = getMaximumRepeatEndDate(
+    new Date(
+      event.draft?.anchorStart ?? event.draft?.start ?? event.start.getTime(),
+    ),
+  );
   const [choice, setChoice] = useState<RepeatChoice>(
     event.draft?.repeat?.choice ?? "never",
   );
@@ -95,9 +103,13 @@ export default function CalendarBookingRepeatSidebar({
   const [endOn, setEndOn] = useState(() => {
     if (event.draft?.repeat?.endOn) return event.draft.repeat.endOn;
     if (event.draft?.repeat && event.draft.repeat.choice !== "never") {
-      const existing = getDraftSeriesRanges(event.draft, event.draft.repeat);
-      if (existing.length)
-        return format(existing[existing.length - 1].start, "yyyy-MM-dd");
+      try {
+        const existing = getDraftSeriesRanges(event.draft, event.draft.repeat);
+        if (existing.length)
+          return format(existing[existing.length - 1].start, "yyyy-MM-dd");
+      } catch {
+        // Let the validation below show an error for an invalid saved draft.
+      }
     }
     return format(addMonths(event.start, 1), "yyyy-MM-dd");
   });
@@ -132,7 +144,10 @@ export default function CalendarBookingRepeatSidebar({
     }
   }
   const [warning, setWarning] = useState("");
-  const attemptedSettings = useRef<string>();
+  const repeatCallback = useRef(onRepeatSlot);
+  repeatCallback.current = onRepeatSlot;
+  const startTime = event.start.getTime();
+  const endTime = event.end.getTime();
   const settingsKey = JSON.stringify({ choice, count, rule, endOn });
   const saved = event.draft?.repeat;
   const savedSettingsKey = saved
@@ -145,51 +160,51 @@ export default function CalendarBookingRepeatSidebar({
     : undefined;
   useEffect(() => {
     if (
-      attemptedSettings.current === settingsKey ||
       error ||
       (choice === "never" && !event.draft?.repeat) ||
       settingsKey === savedSettingsKey
     )
       return;
-    attemptedSettings.current = settingsKey;
+    const controller = new AbortController();
     setWarning("");
     const settings = JSON.parse(settingsKey) as RepeatSettings;
-    onRepeatSlot(
-      event.start,
-      event.end,
-      settings.count,
-      settings.rule,
-      settings.choice,
-      settings.endOn,
-    ).catch((exception: unknown) => {
-      if (attemptedSettings.current !== settingsKey) return;
-      const restoredChoice = saved?.choice ?? "never";
-      // Do not automatically retry a rejected change when the parent rerenders.
-      attemptedSettings.current = undefined;
-      setChoice(restoredChoice);
-      if (saved?.endOn) setEndOn(saved.endOn);
-      if (saved) {
-        setFrequency(saved.rule.frequency);
-        setInterval(String(saved.rule.interval));
-        setWeekdays(saved.rule.weekdays ?? [getDay(event.start)]);
-        setMonthDays(saved.rule.monthDays ?? [getDate(event.start)]);
-        setMonths(saved.rule.months ?? [getMonth(event.start)]);
-      }
-      setWarning(
-        exception instanceof Error
-          ? exception.message
-          : "Unable to check for booking clashes. The repeat was not applied.",
-      );
-    });
+    repeatCallback
+      .current(
+        new Date(startTime),
+        new Date(endTime),
+        settings.count,
+        settings.rule,
+        settings.choice,
+        settings.endOn,
+        controller.signal,
+      )
+      .catch((exception: unknown) => {
+        if (controller.signal.aborted) return;
+        const restoredChoice = saved?.choice ?? "never";
+        setChoice(restoredChoice);
+        if (saved?.endOn) setEndOn(saved.endOn);
+        if (saved) {
+          setFrequency(saved.rule.frequency);
+          setInterval(String(saved.rule.interval));
+          setWeekdays(saved.rule.weekdays ?? [getDay(new Date(startTime))]);
+          setMonthDays(saved.rule.monthDays ?? [getDate(new Date(startTime))]);
+          setMonths(saved.rule.months ?? [getMonth(new Date(startTime))]);
+        }
+        setWarning(
+          exception instanceof Error
+            ? exception.message
+            : "Unable to check for booking clashes. The repeat was not applied.",
+        );
+      });
+    return () => controller.abort();
   }, [
     settingsKey,
     savedSettingsKey,
     error,
     choice,
     event.draft?.repeat,
-    event.start,
-    event.end,
-    onRepeatSlot,
+    startTime,
+    endTime,
   ]);
 
   const allowedRanges = ranges;
@@ -382,13 +397,15 @@ export default function CalendarBookingRepeatSidebar({
             id="repeat-end-date"
             type="date"
             min={format(event.start, "yyyy-MM-dd")}
+            max={format(maximumEndDate, "yyyy-MM-dd")}
             value={endOn}
             onChange={(event) => setEndOn(event.target.value)}
             aria-describedby="repeat-end-help"
           />
           <p id="repeat-end-help" className={styles.help}>
             Repeat through this date, inclusive. Defaults to one month after the
-            booking starts.
+            booking starts. Limited to {MAX_REPEAT_WEEKS} weeks from the first
+            booking (through {format(maximumEndDate, "dd/MM/yyyy")}).
           </p>
           {error && (
             <p role="alert" className={styles.error}>

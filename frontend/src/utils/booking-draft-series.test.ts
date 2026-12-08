@@ -1,6 +1,8 @@
+import type { RootState } from "../redux/store";
 import { describe, expect, it } from "vitest";
 import {
   draftSeriesFor,
+  validateDraftRepeatLimits,
   createDraftSeries,
   replaceDraftSeries,
   removeDraftSeries,
@@ -12,6 +14,7 @@ import {
 import reducer, {
   updateBookingPeriodsAction,
   backFromBookingFormAction,
+  selectNewBookingPeriods,
 } from "../redux/slices/booking-creation-slice";
 const original: DraftBookingPeriod = {
   startDateTime: new Date(2026, 10, 5, 18).getTime(),
@@ -321,5 +324,231 @@ describe("recreating the deleted first booking", () => {
     });
     expect(never.slice(0, remaining.length)).toEqual(remaining);
     expect(never).toHaveLength(selections.length);
+  });
+});
+
+describe("resetting repeat after deletion", () => {
+  it.each([weekly, { ...weekly, endOn: "2026-12-05" }])(
+    "resets to Never after deleting every repeat individually (%o)",
+    (repeat) => {
+      const first = replaceDraftSeries([original, other], series, repeat);
+      const repeated = first.filter(
+        (period) =>
+          period.draft?.id === series.id &&
+          period.startDateTime !== series.start,
+      );
+      const remaining = repeated.reduce(
+        (periods, target) => removeDraftOccurrence(periods, target),
+        first,
+      );
+      const survivor = remaining.find(
+        (period) => period.draft?.id === series.id,
+      )!;
+      expect(survivor.draft?.repeat).toBeUndefined();
+      expect(survivor.startDateTime).toBe(original.startDateTime);
+      expect(remaining).toContainEqual(other);
+      expect(remaining).toHaveLength(2);
+      // A fresh repeat must not retain the old deleted-date exceptions.
+      const restarted = replaceDraftSeries(
+        remaining,
+        draftSeriesFor(survivor),
+        repeat,
+      );
+      expect(restarted).toEqual(first);
+      const restored = JSON.parse(
+        JSON.stringify(remaining),
+      ) as typeof remaining;
+      expect(
+        restored.find((period) => period.draft?.id === series.id)?.draft
+          ?.repeat,
+      ).toBeUndefined();
+    },
+  );
+  it("resets when deleting all future dates leaves only the original", () => {
+    const first = replaceDraftSeries([original, other], series, weekly);
+    const members = first.filter((period) => period.draft?.id === series.id);
+    const remaining = removeDraftFutureOccurrences(first, members[1]);
+    expect(remaining).toHaveLength(2);
+    expect(remaining).toContainEqual(other);
+    const survivor = remaining.find(
+      (period) => period.draft?.id === series.id,
+    )!;
+    expect(survivor.draft?.repeat).toBeUndefined();
+    expect(
+      replaceDraftSeries(remaining, draftSeriesFor(survivor), weekly),
+    ).toEqual(first);
+  });
+  it("resets the last survivor after deleting the original and other occurrences", () => {
+    const first = replaceDraftSeries([original], series, weekly);
+    const remaining = first
+      .slice(0, -1)
+      .reduce(
+        (periods, target) => removeDraftOccurrence(periods, target),
+        first,
+      );
+    expect(remaining).toHaveLength(1);
+    const survivor = remaining[0];
+    expect(survivor.draft).toEqual({
+      id: series.id,
+      start: survivor.startDateTime,
+      end: survivor.endDateTime,
+      includesOriginal: true,
+    });
+    const restarted = replaceDraftSeries(remaining, draftSeriesFor(survivor), {
+      ...weekly,
+      count: 1,
+    });
+    expect(restarted).toHaveLength(2);
+    expect(restarted[1].startDateTime).toBe(
+      survivor.startDateTime + 7 * 86400000,
+    );
+    expect(removeDraftOccurrence(remaining, survivor)).toEqual([]);
+  });
+});
+
+it("keeps selected and confirmation dates chronological without mutating a restored draft", () => {
+  const first = replaceDraftSeries([original, other], series, weekly);
+  const state = reducer(
+    undefined,
+    updateBookingPeriodsAction([...first].reverse()),
+  );
+  const root = { bookingCreation: state } as RootState;
+  const sorted = selectNewBookingPeriods(root)!;
+  expect(sorted.map((period) => period.startDateTime)).toEqual(
+    first.map((period) => period.startDateTime).sort((a, b) => a - b),
+  );
+  expect(state.newBookingPeriods).toEqual([...first].reverse());
+  expect(selectNewBookingPeriods(root)).toBe(sorted);
+});
+
+describe("disabling and restarting repeats", () => {
+  it("can disable repeats even when the retained original now has an approved clash", () => {
+    const first = replaceDraftSeries([original, other], series, weekly);
+    const result = replaceDraftSeries(
+      first,
+      draftSeriesFor(first.find((period) => period.draft?.id === series.id)!),
+      { ...weekly, choice: "never" },
+      [original],
+    );
+    expect(result).toHaveLength(2);
+    expect(result).toContainEqual(other);
+    const standalone = result.find((period) => period.draft?.id === series.id)!;
+    expect(standalone.startDateTime).toBe(original.startDateTime);
+    expect(standalone.draft?.repeat).toBeUndefined();
+  });
+  it("starts a fresh schedule after disabling a series with deleted occurrences", () => {
+    const first = replaceDraftSeries([original], series, weekly);
+    const remaining = removeDraftOccurrence(first, first[1]);
+    const stopped = replaceDraftSeries(
+      remaining,
+      draftSeriesFor(remaining[0]),
+      { ...weekly, choice: "never" },
+    );
+    expect(stopped[0].draft?.excludedStarts).toBeUndefined();
+    expect(
+      replaceDraftSeries(stopped, draftSeriesFor(stopped[0]), weekly),
+    ).toEqual(first);
+  });
+  it("starts from the promoted survivor after disabling a custom anchored series", () => {
+    const repeat: RepeatSettings = {
+      choice: "custom",
+      count: 5,
+      rule: { frequency: "weekly", interval: 2, weekdays: [1, 4] },
+    };
+    const first = replaceDraftSeries([original], series, repeat);
+    const remaining = removeDraftOccurrence(first, first[0]);
+    const stopped = replaceDraftSeries(
+      remaining,
+      draftSeriesFor(remaining[0]),
+      { ...repeat, choice: "never" },
+    );
+    expect(stopped[0].draft?.anchorStart).toBeUndefined();
+    expect(stopped[0].draft?.repeat).toBeUndefined();
+    const restarted = replaceDraftSeries(stopped, draftSeriesFor(stopped[0]), {
+      ...weekly,
+      count: 1,
+    });
+    expect(restarted[1].startDateTime).toBe(
+      stopped[0].startDateTime + 7 * 86400000,
+    );
+  });
+});
+
+describe("clash detection across timeline orderings", () => {
+  it("matches strict pairwise overlap checks across varied approved intervals", () => {
+    const expected = replaceDraftSeries([original], series, weekly);
+    for (let offset = -4; offset <= 24; offset++) {
+      for (const hours of [0.5, 1, 24, 200]) {
+        const start = original.startDateTime + offset * 86400000 + 1800000;
+        const blocked = [
+          { startDateTime: start, endDateTime: start + hours * 3600000 },
+          {
+            startDateTime: start - 1800000,
+            endDateTime: start + hours * 3600000,
+          },
+        ];
+        const clashes = expected.some((candidate) =>
+          blocked.some(
+            (existing) =>
+              candidate.startDateTime < existing.endDateTime &&
+              candidate.endDateTime > existing.startDateTime,
+          ),
+        );
+        if (clashes)
+          expect(() =>
+            replaceDraftSeries([original], series, weekly, blocked),
+          ).toThrow("clash");
+        else
+          expect(
+            replaceDraftSeries([original], series, weekly, blocked.reverse()),
+          ).toEqual(expected);
+      }
+    }
+  });
+});
+
+describe("20-week limits on persisted series", () => {
+  it("does not extend the repeat limit when the first occurrence is deleted", () => {
+    const first = replaceDraftSeries([original], series, weekly);
+    const remaining = removeDraftOccurrence(first, first[0]);
+    const promoted = draftSeriesFor(remaining[0]);
+    expect(promoted.anchorStart).toBe(original.startDateTime);
+    expect(() =>
+      replaceDraftSeries(remaining, promoted, {
+        ...weekly,
+        endOn: "2027-03-26",
+      }),
+    ).toThrow("20 weeks");
+    expect(remaining).toHaveLength(first.length - 1);
+  });
+  it("blocks a previously saved repeat occurrence beyond the limit at submission", () => {
+    const stale = {
+      startDateTime: original.startDateTime + 141 * 86400000,
+      endDateTime: original.endDateTime + 141 * 86400000,
+      draft: { ...series, repeat: weekly },
+    };
+    expect(() => validateDraftRepeatLimits([original, stale])).toThrow(
+      "20 weeks",
+    );
+  });
+  it("blocks saved end dates beyond the limit even before their extra dates are generated", () => {
+    expect(() =>
+      validateDraftRepeatLimits([
+        {
+          ...original,
+          draft: { ...series, repeat: { ...weekly, endOn: "2027-03-26" } },
+        },
+      ]),
+    ).toThrow("20 weeks");
+  });
+  it("accepts valid repeats alongside independent bookings further in the future", () => {
+    const valid = replaceDraftSeries([original], series, weekly);
+    const independent = {
+      startDateTime: original.startDateTime + 365 * 86400000,
+      endDateTime: original.endDateTime + 365 * 86400000,
+    };
+    expect(() =>
+      validateDraftRepeatLimits([...valid, independent]),
+    ).not.toThrow();
   });
 });
