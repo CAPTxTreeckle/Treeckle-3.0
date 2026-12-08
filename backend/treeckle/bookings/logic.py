@@ -311,9 +311,7 @@ def get_valid_new_date_time_intervals(
     max_end_date_time = max(new_date_time_intervals).end
 
     existing_bookings_within_range = (
-        get_bookings(
-            venue=venue, status__in=[BookingStatus.APPROVED, BookingStatus.PENDING]
-        )
+        get_bookings(venue=venue, status=BookingStatus.APPROVED)
         .exclude(end_date_time__lte=min_start_date_time)
         .exclude(start_date_time__gte=max_end_date_time)
     )
@@ -323,8 +321,8 @@ def get_valid_new_date_time_intervals(
         for booking in existing_bookings_within_range
     )
 
-    # Legacy pending requests can overlap each other. Preserve the furthest
-    # occupied end time so nested requests cannot hide a clash with a new slot.
+    # Preserve the furthest occupied end time so nested legacy intervals
+    # cannot hide a clash with a new slot.
     requested = list(new_date_time_intervals)
     timeline = sorted(list(existing_date_time_intervals) + requested)
     latest_existing_end = None
@@ -458,7 +456,7 @@ def update_booking_status(
     if booking.status == BookingStatus.PENDING and (
         get_bookings(
             venue=booking.venue,
-            status__in=[BookingStatus.APPROVED, BookingStatus.PENDING],
+            status=BookingStatus.APPROVED,
         )
         .exclude(pk=booking.pk)
         .exclude(end_date_time__lte=booking.start_date_time)
@@ -466,7 +464,7 @@ def update_booking_status(
         .exists()
     ):
         raise BadRequest(
-            detail="Cannot return booking to pending because it clashes with another pending or approved booking.",
+            detail="Cannot return booking to pending because it clashes with an approved booking.",
             code="clashing_active_bookings",
         )
 

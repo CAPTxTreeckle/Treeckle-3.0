@@ -182,7 +182,7 @@ describe("repeat settings and asynchronous clash checks", () => {
     expect(selectedChoice()).toBe("never");
     expect(alert()).toContain("Unable to check");
   });
-  it.each([BookingStatus.Approved, BookingStatus.Pending])(
+  it.each([BookingStatus.Approved])(
     "rejects the entire repeat if a late %s date clashes",
     async (status) => {
       const lookup = deferred<BookingData[]>();
@@ -361,13 +361,13 @@ it("rejects repeats from an expired restored draft without changing its bookings
   expect(alert()).toContain("in the past");
 });
 
-describe("pending requests block selections and repeats", () => {
+describe("pending requests stay visible without blocking selections or repeats", () => {
   const pending = {
     startDateTime: original.startDateTime + 7 * 86400000,
     endDateTime: original.endDateTime + 7 * 86400000,
     status: BookingStatus.Pending,
   } as BookingData;
-  it("keeps pending requests visible and prevents selecting their occupied time", () => {
+  it("keeps pending requests visible while allowing overlapping selections", () => {
     mount(() => Promise.resolve([]), [original], [pending]);
     expect(
       calendar.allBookings.some(
@@ -379,7 +379,7 @@ describe("pending requests block selections and repeats", () => {
         start: new Date(pending.startDateTime),
         end: new Date(pending.endDateTime),
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       calendar.onSelecting({
         start: new Date(pending.endDateTime),
@@ -387,14 +387,13 @@ describe("pending requests block selections and repeats", () => {
       }),
     ).toBe(true);
   });
-  it("rejects all repeat dates for an already loaded pending clash", async () => {
+  it("allows all repeat dates despite an already loaded pending overlap", async () => {
     const getBookings = vi.fn(() => Promise.resolve([pending]));
     mount(getBookings, [original], [pending]);
     choice("weekly");
     await settle(() => {});
-    expect(calendar.newBookings).toHaveLength(1);
-    expect(selectedChoice()).toBe("never");
-    expect(alert()).toContain("clash");
+    expect(calendar.newBookings).toHaveLength(5);
+    expect(selectedChoice()).toBe("weekly");
     expect(getBookings).toHaveBeenCalledTimes(1);
   });
   it("allows rejected and cancelled times in both local and remote checks", async () => {

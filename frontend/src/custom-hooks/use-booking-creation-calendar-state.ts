@@ -118,9 +118,7 @@ export default function useBookingCreationCalendarState({
         !overlapsBlockedHours(selectingRange) &&
         !allBookings.some(
           ({ start, end, status }) =>
-            (!status ||
-              status === BookingStatus.Approved ||
-              status === BookingStatus.Pending) &&
+            (!status || status === BookingStatus.Approved) &&
             areIntervalsOverlapping(
               selectingRange,
               { start, end },
@@ -207,9 +205,7 @@ export default function useBookingCreationCalendarState({
           draft,
           repeat,
           bookings.filter(
-            (booking) =>
-              booking.status === BookingStatus.Approved ||
-              booking.status === BookingStatus.Pending,
+            (booking) => booking.status === BookingStatus.Approved,
           ),
         );
       }

@@ -243,26 +243,27 @@ class BookingCreationClashTests(TestCase):
         )
         self.assertEqual(len(self.submit()), 3)
 
-    def test_pending_clash_rejects_the_entire_submission(self):
+    def test_pending_requests_do_not_block_a_new_series(self):
         self.existing(self.slots[1], BookingStatus.PENDING)
-        with self.assertRaisesMessage(BadRequest, "No bookings were created"):
-            self.submit()
-        self.assertEqual(Booking.objects.count(), 1)
+        self.assertEqual(len(self.submit()), 3)
+        self.assertEqual(
+            Booking.objects.filter(status=BookingStatus.PENDING).count(), 4
+        )
 
-    def test_nested_legacy_pending_requests_cannot_hide_a_clash(self):
+    def test_nested_legacy_approved_requests_cannot_hide_a_clash(self):
         self.existing(
             DateTimeInterval(
                 self.slots[1].start - timedelta(hours=1),
                 self.slots[1].start + timedelta(hours=3),
             ),
-            BookingStatus.PENDING,
+            BookingStatus.APPROVED,
         )
         self.existing(
             DateTimeInterval(
                 self.slots[1].start - timedelta(minutes=30),
                 self.slots[1].start - timedelta(minutes=15),
             ),
-            BookingStatus.PENDING,
+            BookingStatus.APPROVED,
         )
         with self.assertRaises(BadRequest):
             self.submit()
@@ -339,18 +340,22 @@ class BookingCreationClashTests(TestCase):
             all(booking.status == BookingStatus.APPROVED for booking in updated)
         )
 
-    def test_returning_to_pending_rechecks_current_occupancy(self):
+    def test_returning_to_pending_rechecks_approved_occupancy(self):
         self.user.role = Role.ADMIN
-        for active_status in [BookingStatus.PENDING, BookingStatus.APPROVED]:
-            with self.subTest(status=active_status):
-                target = self.existing(self.slots[0], BookingStatus.REJECTED)
-                occupied = self.existing(self.slots[0], active_status)
-                with self.assertRaisesMessage(BadRequest, "clashes"):
-                    update_booking_status(target, BookingStatusAction.REVOKE, self.user)
-                target.refresh_from_db()
-                self.assertEqual(target.status, BookingStatus.REJECTED)
-                occupied.delete()
-                target.delete()
+        target = self.existing(self.slots[0], BookingStatus.REJECTED)
+        self.existing(self.slots[0], BookingStatus.APPROVED)
+        with self.assertRaisesMessage(BadRequest, "clashes"):
+            update_booking_status(target, BookingStatusAction.REVOKE, self.user)
+        target.refresh_from_db()
+        self.assertEqual(target.status, BookingStatus.REJECTED)
+
+    def test_returning_to_pending_allows_overlapping_pending_requests(self):
+        self.user.role = Role.ADMIN
+        target = self.existing(self.slots[0], BookingStatus.REJECTED)
+        self.existing(self.slots[0], BookingStatus.PENDING)
+        update_booking_status(target, BookingStatusAction.REVOKE, self.user)
+        target.refresh_from_db()
+        self.assertEqual(target.status, BookingStatus.PENDING)
 
     def test_returning_to_pending_allows_its_own_slot_and_adjacent_bookings(self):
         self.user.role = Role.ADMIN
@@ -364,6 +369,24 @@ class BookingCreationClashTests(TestCase):
         update_booking_status(target, BookingStatusAction.REVOKE, self.user)
         target.refresh_from_db()
         self.assertEqual(target.status, BookingStatus.PENDING)
+
+    def test_approval_rejects_only_overlapping_pending_occurrences(self):
+        competing = [self.existing(slot, BookingStatus.PENDING) for slot in self.slots]
+        winner = self.existing(self.slots[0], BookingStatus.PENDING)
+        self.user.role = Role.ADMIN
+        updated, _ = update_booking_status(
+            winner, BookingStatusAction.APPROVE, self.user
+        )
+        winner.refresh_from_db()
+        for booking in competing:
+            booking.refresh_from_db()
+        self.assertEqual(winner.status, BookingStatus.APPROVED)
+        self.assertEqual(competing[0].status, BookingStatus.REJECTED)
+        self.assertEqual(competing[1].status, BookingStatus.PENDING)
+        self.assertEqual(competing[2].status, BookingStatus.PENDING)
+        self.assertEqual(
+            {booking.pk for booking in updated}, {winner.pk, competing[0].pk}
+        )
 
 
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locking")
@@ -433,13 +456,13 @@ class BookingConcurrencyTests(TransactionTestCase):
                 release_first.set()
             return initial.result(timeout=8), contender.result(timeout=8)
 
-    def test_simultaneous_submissions_create_only_one_complete_series(self):
+    def test_simultaneous_submissions_can_create_overlapping_pending_series(self):
         first, second = self.race(
             lambda: len(self.submit()), lambda: len(self.submit())
         )
         self.assertEqual(first, 3)
-        self.assertEqual(second, "clash")
-        self.assertEqual(Booking.objects.count(), 3)
+        self.assertEqual(second, 3)
+        self.assertEqual(Booking.objects.count(), 6)
 
     def test_approval_and_submission_cannot_create_overlapping_active_requests(self):
         existing = self.existing(self.slots[1], BookingStatus.REJECTED)
@@ -534,7 +557,7 @@ class BookingConcurrencyTests(TransactionTestCase):
             Booking.objects.filter(status=BookingStatus.APPROVED).count(), 4
         )
 
-    def test_requeuing_a_rejected_booking_cannot_race_a_new_series(self):
+    def test_requeuing_and_a_new_series_can_coexist_as_pending(self):
         target = self.existing(self.slots[1], BookingStatus.REJECTED)
         self.user.role = Role.ADMIN
         first, second = self.race(
@@ -544,9 +567,9 @@ class BookingConcurrencyTests(TransactionTestCase):
             ),
         )
         self.assertEqual(first, 3)
-        self.assertEqual(second, "clash")
+        self.assertNotEqual(second, "clash")
         target.refresh_from_db()
-        self.assertEqual(target.status, BookingStatus.REJECTED)
+        self.assertEqual(target.status, BookingStatus.PENDING)
         self.assertEqual(
-            Booking.objects.filter(status=BookingStatus.PENDING).count(), 3
+            Booking.objects.filter(status=BookingStatus.PENDING).count(), 4
         )
