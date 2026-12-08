@@ -15,6 +15,7 @@ export default tsEslint.config(
   },
   {
     files: ["src/**/*.{js,jsx,ts,tsx}"],
+    settings: { react: { version: "detect" } },
     plugins: {
       simpleImportSort,
       react,

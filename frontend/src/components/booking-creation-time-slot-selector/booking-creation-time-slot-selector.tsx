@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useModal } from "react-modal-hook";
 import {
   Button,
@@ -45,6 +45,21 @@ function BookingCreationTimeSlotSelector() {
   useScrollToTop();
 
   const { bookings: existingBookings, loading, getBookings } = useGetBookings();
+  const { getBookings: getRepeatConflicts, loading: checkingRepeat } =
+    useGetBookings();
+  const getRepeatBookings = useCallback(
+    (startDateTime: number, endDateTime: number) =>
+      getRepeatConflicts({
+        queryParams: {
+          venueId,
+          statuses: [BookingStatus.Approved],
+          startDateTime,
+          endDateTime,
+        },
+        resolveError: false,
+      }),
+    [getRepeatConflicts, venueId],
+  );
 
   const [showModal, hideModal] = useModal(
     ({ in: open, onExited }: { in: boolean; onExited: () => void }) => (
@@ -76,7 +91,8 @@ function BookingCreationTimeSlotSelector() {
     (newBookings: CalendarBooking[]) =>
       dispatch(
         updateBookingPeriodsAction(
-          newBookings.map(({ start, end }) => ({
+          newBookings.map(({ start, end, draft }) => ({
+            draft,
             startDateTime: start.getTime(),
             endDateTime: end.getTime(),
           })),
@@ -99,13 +115,42 @@ function BookingCreationTimeSlotSelector() {
     onSelectEvent,
     onSelecting,
     removeNewBooking,
+    removeNewBookingSeries,
+    removeFutureBookings,
     onDrillDown,
   } = useBookingCreationCalendarState({
     existingBookings,
+    getRepeatBookings,
     newBookingPeriods,
     user,
     didUpdateNewBookingPeriods,
   });
+
+  const [deletingBooking, setDeletingBooking] =
+    useState<CalendarBooking | null>(null);
+  const isFirstOccurrence =
+    !!deletingBooking &&
+    !newBookings.some(
+      (booking) =>
+        booking.draft?.id === deletingBooking.draft?.id &&
+        booking.start.getTime() < deletingBooking.start.getTime(),
+    );
+  const requestDelete = (booking: CalendarBooking) => {
+    if (booking.status) return;
+    const repeat = booking.draft?.repeat;
+    if (repeat && repeat.choice !== "never") {
+      setDeletingBooking(booking);
+    } else {
+      removeNewBooking(booking);
+    }
+  };
+  const confirmDelete = (scope: "one" | "series") => {
+    if (!deletingBooking) return;
+    if (scope === "one") removeNewBooking(deletingBooking);
+    else if (isFirstOccurrence) removeNewBookingSeries(deletingBooking);
+    else removeFutureBookings(deletingBooking);
+    setDeletingBooking(null);
+  };
 
   // drafts saved before venues had these settings fall back to the defaults
   const {
@@ -160,6 +205,46 @@ function BookingCreationTimeSlotSelector() {
 
   return (
     <>
+      <Modal
+        open={!!deletingBooking}
+        onClose={() => setDeletingBooking(null)}
+        size="tiny"
+        className={styles.deleteModal}
+        aria-labelledby="delete-booking-title"
+        aria-describedby="delete-booking-description"
+      >
+        <Modal.Header id="delete-booking-title">
+          You’re deleting an event.
+        </Modal.Header>
+        <Modal.Content>
+          <p id="delete-booking-description">
+            {isFirstOccurrence
+              ? "Do you want to delete all occurrences of this event, or only the selected occurrence?"
+              : "Do you want to delete this and all future occurrences of this event, or only the selected occurrence?"}
+          </p>
+          {deletingBooking && (
+            <p>
+              {displayDateTimeRange(deletingBooking.start, deletingBooking.end)}
+            </p>
+          )}
+        </Modal.Content>
+        <Modal.Actions>
+          <Button color="red" fluid onClick={() => confirmDelete("one")}>
+            Delete Only This Event
+          </Button>
+          <Button
+            basic
+            color="red"
+            fluid
+            onClick={() => confirmDelete("series")}
+          >
+            {isFirstOccurrence ? "Delete All" : "Delete All Future Events"}
+          </Button>
+          <Button fluid autoFocus onClick={() => setDeletingBooking(null)}>
+            Cancel
+          </Button>
+        </Modal.Actions>
+      </Modal>
       <Segment>
         <Message info icon>
           <Icon name="info circle" />
@@ -213,6 +298,7 @@ function BookingCreationTimeSlotSelector() {
               make <Label as="span" color="teal" content="New" /> bookings which
               overlap with existing{" "}
               <Label as="span" color="green" content="Approved" /> bookings.
+              Pending requests do not reserve a time slot.
             </p>
           </Message.Content>
         </Message>
@@ -258,8 +344,8 @@ function BookingCreationTimeSlotSelector() {
           onNavigate={onNavigate}
           onSelectEvent={onSelectEvent}
           onSelecting={onSelecting}
-          onDoubleClickEvent={removeNewBooking}
-          onRemoveEvent={removeNewBooking}
+          onDoubleClickEvent={requestDelete}
+          onRemoveEvent={requestDelete}
           onDrillDown={onDrillDown}
           onRepeatSlot={onRepeatSlot}
           selectable
@@ -279,7 +365,7 @@ function BookingCreationTimeSlotSelector() {
             color="blue"
             content="Next"
             onClick={() => dispatch(confirmBookingPeriodsAction())}
-            disabled={newBookingPeriods.length === 0}
+            disabled={newBookingPeriods.length === 0 || checkingRepeat}
           />
         </HorizontalLayoutContainer>
       </Segment>
