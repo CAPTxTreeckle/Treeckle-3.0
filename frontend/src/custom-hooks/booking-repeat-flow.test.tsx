@@ -182,7 +182,7 @@ describe("repeat settings and asynchronous clash checks", () => {
     expect(selectedChoice()).toBe("never");
     expect(alert()).toContain("Unable to check");
   });
-  it.each([BookingStatus.Approved])(
+  it.each([BookingStatus.Approved, BookingStatus.Pending])(
     "rejects the entire repeat if a late %s date clashes",
     async (status) => {
       const lookup = deferred<BookingData[]>();
@@ -361,13 +361,13 @@ it("rejects repeats from an expired restored draft without changing its bookings
   expect(alert()).toContain("in the past");
 });
 
-describe("pending requests stay visible without blocking selections or repeats", () => {
+describe("pending requests block new selections and repeats", () => {
   const pending = {
     startDateTime: original.startDateTime + 7 * 86400000,
     endDateTime: original.endDateTime + 7 * 86400000,
     status: BookingStatus.Pending,
   } as BookingData;
-  it("keeps pending requests visible while allowing overlapping selections", () => {
+  it("keeps pending requests visible and blocks overlapping selections", () => {
     mount(() => Promise.resolve([]), [original], [pending]);
     expect(
       calendar.allBookings.some(
@@ -379,7 +379,13 @@ describe("pending requests stay visible without blocking selections or repeats",
         start: new Date(pending.startDateTime),
         end: new Date(pending.endDateTime),
       }),
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      calendar.onSelecting({
+        start: new Date(pending.startDateTime - 3600000),
+        end: new Date(pending.startDateTime + 1800000),
+      }),
+    ).toBe(false);
     expect(
       calendar.onSelecting({
         start: new Date(pending.endDateTime),
@@ -387,13 +393,14 @@ describe("pending requests stay visible without blocking selections or repeats",
       }),
     ).toBe(true);
   });
-  it("allows all repeat dates despite an already loaded pending overlap", async () => {
+  it("rejects a repeat that clashes with a pending request", async () => {
     const getBookings = vi.fn(() => Promise.resolve([pending]));
     mount(getBookings, [original], [pending]);
     choice("weekly");
     await settle(() => {});
-    expect(calendar.newBookings).toHaveLength(5);
-    expect(selectedChoice()).toBe("weekly");
+    expect(calendar.newBookings).toHaveLength(1);
+    expect(selectedChoice()).toBe("never");
+    expect(alert()).toContain("clash");
     expect(getBookings).toHaveBeenCalledTimes(1);
   });
   it("allows rejected and cancelled times in both local and remote checks", async () => {

@@ -18,6 +18,14 @@
   background-color: base.$teal-color !important;
 }
 
+.selected {
+  opacity: 1;
+}
+
+.unselected {
+  opacity: 0.5;
+}
+
 .approved {
   background-color: base.$green-color !important;
 }
