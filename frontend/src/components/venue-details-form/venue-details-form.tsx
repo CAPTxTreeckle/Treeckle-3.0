@@ -471,19 +471,21 @@ function VenueDetailsForm({
               </Menu.Item>
             ))}
           </Menu>
-          <div className={styles.navContent}>{sectionCards}</div>
+          <div className={styles.navContent}>
+            {sectionCards}
+            {/* in the cards' column so its edges line up with theirs */}
+            <Segment secondary>
+              <HorizontalLayoutContainer justify="end">
+                <Form.Button
+                  {...submitButtonProps}
+                  type="submit"
+                  loading={isSubmitting}
+                  disabled={isSubmitting}
+                />
+              </HorizontalLayoutContainer>
+            </Segment>
+          </div>
         </div>
-
-        <Segment secondary>
-          <HorizontalLayoutContainer justify="end">
-            <Form.Button
-              {...submitButtonProps}
-              type="submit"
-              loading={isSubmitting}
-              disabled={isSubmitting}
-            />
-          </HorizontalLayoutContainer>
-        </Segment>
       </Form>
     </FormProvider>
   );

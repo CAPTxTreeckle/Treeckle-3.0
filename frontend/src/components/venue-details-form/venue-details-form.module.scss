@@ -50,7 +50,6 @@
   display: flex;
   align-items: flex-start;
   gap: 1rem;
-  margin-bottom: 1rem;
 }
 
 .nav {
@@ -67,4 +66,40 @@
   display: flex;
   flex-direction: column;
   gap: 1rem;
+
+  // the gap already spaces the save bar; drop Semantic's own margin on it
+  > :global(.ui.segment) {
+    margin: 0;
+  }
+}
+
+// phones: tabs go in a row above the cards
+@media (max-width: 767px) {
+  .navLayout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nav {
+    position: static;
+    // beat Semantic UI's block layout for vertical menus
+    display: flex !important;
+    flex-direction: row !important;
+    width: 100% !important;
+
+    :global(.item) {
+      flex: 1 1 0 !important;
+      text-align: center;
+    }
+  }
+
+  // the toggle drops below the title instead of squeezing it
+  .sectionHeader {
+    flex-wrap: wrap;
+  }
+
+  .toggle {
+    width: 100%;
+    margin-left: 0;
+  }
 }
