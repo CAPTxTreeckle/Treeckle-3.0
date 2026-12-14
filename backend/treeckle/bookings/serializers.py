@@ -1,6 +1,13 @@
 from rest_framework import serializers
 
 from .models import Booking, BookingStatus, BookingStatusAction
+from .recurrence import (
+    FREQUENCIES,
+    MAX_REPEAT_COUNT,
+    MAX_REPEAT_INTERVAL,
+    MAX_REPEATS_PER_REQUEST,
+    MAX_SINGLE_BOOKINGS_PER_REQUEST,
+)
 
 
 class GetBookingSerializer(serializers.Serializer):
@@ -74,13 +81,67 @@ class DateTimeRangeSerializer(serializers.Serializer):
         return data
 
 
+class RepeatRuleSerializer(serializers.Serializer):
+    frequency = serializers.ChoiceField(choices=FREQUENCIES)
+    interval = serializers.IntegerField(min_value=1, max_value=MAX_REPEAT_INTERVAL)
+    weekdays = serializers.ListField(
+        child=serializers.IntegerField(min_value=0, max_value=6),
+        required=False,
+        max_length=7,
+    )
+    month_days = serializers.ListField(
+        child=serializers.IntegerField(min_value=1, max_value=31),
+        required=False,
+        max_length=31,
+    )
+    months = serializers.ListField(
+        child=serializers.IntegerField(min_value=0, max_value=11),
+        required=False,
+        max_length=12,
+    )
+
+
+class RepeatSerializer(DateTimeRangeSerializer):
+    """A repeat's first booking and rule, with the occurrences being requested."""
+
+    rule = RepeatRuleSerializer()
+    count = serializers.IntegerField(
+        min_value=1, max_value=MAX_REPEAT_COUNT, required=False
+    )
+    end_on = serializers.DateField(required=False)
+    date_time_ranges = DateTimeRangeSerializer(
+        many=True, allow_empty=False, max_length=MAX_REPEAT_COUNT + 1
+    )
+
+    def validate(self, data):
+        data = super().validate(data)
+        if "count" not in data and "end_on" not in data:
+            raise serializers.ValidationError("A repeat needs a count or an end date.")
+        return data
+
+
 class PostBookingSerializer(serializers.ModelSerializer):
     venue_id = serializers.IntegerField()
-    date_time_ranges = DateTimeRangeSerializer(many=True, allow_empty=False)
+    # Non-repeating time slots.
+    date_time_ranges = DateTimeRangeSerializer(
+        many=True, required=False, max_length=MAX_SINGLE_BOOKINGS_PER_REQUEST
+    )
+    repeats = RepeatSerializer(
+        many=True, required=False, max_length=MAX_REPEATS_PER_REQUEST
+    )
+    # IANA time zone the repeats were chosen in, e.g. Asia/Singapore.
+    time_zone = serializers.CharField(max_length=64, required=False)
 
     class Meta:
         model = Booking
-        fields = ["title", "venue_id", "date_time_ranges", "form_response_data"]
+        fields = [
+            "title",
+            "venue_id",
+            "date_time_ranges",
+            "repeats",
+            "time_zone",
+            "form_response_data",
+        ]
 
 
 class PatchSingleBookingSerializer(serializers.Serializer):

@@ -16,7 +16,10 @@ import {
   selectSelectedVenue,
   successBookingFormSubmissionAction,
 } from "../../redux/slices/booking-creation-slice";
-import { validateDraftRepeatLimits } from "../../utils/booking-draft-series";
+import {
+  getBookingPostRanges,
+  validateDraftRepeatLimits,
+} from "../../utils/booking-draft-series";
 import { DASHBOARD_PATH } from "../../routes/paths";
 import { FieldType } from "../../types/venues";
 import { ApiResponseError, resolveApiError } from "../../utils/error-utils";
@@ -71,12 +74,8 @@ function BookingCreationFinalizeView() {
               const createdBookings = await createBookings({
                 title,
                 venueId: selectedVenue.id,
-                dateTimeRanges: newBookingPeriods.map(
-                  ({ startDateTime, endDateTime }) => ({
-                    startDateTime,
-                    endDateTime,
-                  }),
-                ),
+                ...getBookingPostRanges(newBookingPeriods),
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
                 formResponseData: bookingFormResponses ?? [],
               });
 

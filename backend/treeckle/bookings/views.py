@@ -25,6 +25,7 @@ from .serializers import (
 )
 from .models import Booking, BookingStatus
 from .middlewares import check_requester_is_booker_or_admin
+from .recurrence import get_requested_date_time_ranges
 from .logic import (
     get_bookings,
     get_booking_analytics,
@@ -321,7 +322,8 @@ class BookingsView(APIView):
             raise BadRequest(detail="Invalid venue", code="invalid_venue")
 
         ## shape: [{start_date_time:, end_date_time:}]
-        date_time_ranges = validated_data.get("date_time_ranges", [])
+        ## One-off slots plus repeated slots, each checked against its repeat rule.
+        date_time_ranges = get_requested_date_time_ranges(validated_data)
         ## shape: [(start, end)]
         new_date_time_intervals = [
             DateTimeInterval(

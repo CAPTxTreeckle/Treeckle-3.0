@@ -10,6 +10,9 @@ import {
   removeDraftFutureOccurrences,
   DraftBookingPeriod,
   RepeatSettings,
+  getBookingPostRanges,
+  MAX_REPEATS_PER_REQUEST,
+  MAX_SINGLE_BOOKINGS_PER_REQUEST,
 } from "./booking-draft-series";
 import reducer, {
   updateBookingPeriodsAction,
@@ -550,5 +553,72 @@ describe("20-week limits on persisted series", () => {
     expect(() =>
       validateDraftRepeatLimits([...valid, independent]),
     ).not.toThrow();
+  });
+});
+
+describe("booking request payload", () => {
+  const at = (day: number) => {
+    const period: DraftBookingPeriod = {
+      startDateTime: new Date(2030, 10, day, 18).getTime(),
+      endDateTime: new Date(2030, 10, day, 19).getTime(),
+    };
+    period.draft = createDraftSeries(period, []);
+    return period;
+  };
+  const weekly: RepeatSettings = {
+    choice: "weekly",
+    count: 0,
+    endOn: "2030-11-26",
+    rule: { frequency: "weekly", interval: 1 },
+  };
+
+  it("sends one-off slots separately from repeats with their rules", () => {
+    const single = at(4);
+    const source = at(5);
+    const periods = [
+      single,
+      ...replaceDraftSeries([source], source.draft!, weekly),
+    ];
+    const { dateTimeRanges, repeats } = getBookingPostRanges(periods);
+    expect(dateTimeRanges).toEqual([
+      { startDateTime: single.startDateTime, endDateTime: single.endDateTime },
+    ]);
+    expect(repeats).toHaveLength(1);
+    expect(repeats![0]).toMatchObject({
+      startDateTime: source.startDateTime,
+      endDateTime: source.endDateTime,
+      rule: weekly.rule,
+      endOn: weekly.endOn,
+    });
+    expect(repeats![0].dateTimeRanges).toHaveLength(4);
+  });
+
+  it("keeps the original first date after it is deleted", () => {
+    const source = at(5);
+    let periods = replaceDraftSeries([source], source.draft!, weekly);
+    periods = removeDraftOccurrence(periods, periods[0]);
+    const [repeat] = getBookingPostRanges(periods).repeats!;
+    expect(repeat.startDateTime).toBe(source.startDateTime);
+    expect(repeat.dateTimeRanges).toHaveLength(3);
+  });
+
+  it("caps one-off slots and repeats per request", () => {
+    const singles = Array.from(
+      { length: MAX_SINGLE_BOOKINGS_PER_REQUEST + 1 },
+      (_, day) => at(day + 1),
+    );
+    expect(() => getBookingPostRanges(singles)).toThrow("at most");
+    expect(() => getBookingPostRanges(singles.slice(1))).not.toThrow();
+    const repeats = Array.from(
+      { length: MAX_REPEATS_PER_REQUEST + 1 },
+      (_, day) => {
+        const period = at(day + 1);
+        return replaceDraftSeries([period], period.draft!, {
+          ...weekly,
+          endOn: "2030-12-31",
+        });
+      },
+    ).flat();
+    expect(() => getBookingPostRanges(repeats)).toThrow("at most");
   });
 });
