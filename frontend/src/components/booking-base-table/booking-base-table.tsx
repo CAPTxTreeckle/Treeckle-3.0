@@ -34,6 +34,9 @@ type Props = Partial<TableProps<BookingViewProps>> & {
   adminView?: boolean;
   defaultStatusColumnWidth?: number;
   defaultActionColumnWidth?: number;
+  // e.g. the guarantor's Guarantee/Decline buttons instead of the status
+  statusCellRenderer?: ColumnShape<BookingViewProps>["cellRenderer"];
+  statusColumnTitle?: string;
 };
 
 const RowRenderer: TableProps<BookingViewProps>["rowRenderer"] = ({
@@ -62,6 +65,8 @@ function BookingBaseTable({
   adminView = false,
   defaultStatusColumnWidth = 100,
   defaultActionColumnWidth = 100,
+  statusCellRenderer,
+  statusColumnTitle = "Status",
 
   children,
   ...props
@@ -141,11 +146,11 @@ function BookingBaseTable({
             {children}
             <Column<BookingViewProps>
               key={STATUS}
-              title="Status"
+              title={statusColumnTitle}
               width={defaultStatusColumnWidth}
               sortable
               align="center"
-              cellRenderer={StatusButtonRenderer}
+              cellRenderer={statusCellRenderer ?? StatusButtonRenderer}
               resizable
             />
             <Column<BookingViewProps>

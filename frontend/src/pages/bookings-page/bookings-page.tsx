@@ -49,6 +49,8 @@ function BookingsPage() {
           queryParams: {
             guarantorId: userId,
             statuses: [BookingStatus.AwaitingGuarantee],
+            // details rows open without a second request
+            fullDetails: true,
           },
         }),
       ]);
@@ -63,10 +65,6 @@ function BookingsPage() {
       {
         name: "Table",
         pane: <BookingUserTable />,
-      },
-      {
-        name: "Calendar",
-        pane: <BookingUserCalendar />,
       },
       {
         key: "guarantee",
@@ -98,6 +96,10 @@ function BookingsPage() {
             }}
           />
         ),
+      },
+      {
+        name: "Calendar",
+        pane: <BookingUserCalendar />,
       },
     ],
     [guaranteeBookings, getBookings],

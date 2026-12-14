@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { useState } from "react";
 import { Icon, Input, Dropdown, DropdownProps } from "semantic-ui-react";
 
-import { BookingDateFilter } from "../../types/bookings";
+import { BookingDateFilter, BookingStatus } from "../../types/bookings";
 import styles from "./admin-search-bar.module.scss";
 
 export type Filters = {
@@ -37,6 +37,12 @@ const venueOptions = [
 const statusOptions = [
   { key: "app", text: "Approved", value: "Approved" },
   { key: "pen", text: "Pending", value: "Pending" },
+  // the page uppercases the value into a status, so use the status itself
+  {
+    key: "awg",
+    text: "Awaiting Guarantee",
+    value: BookingStatus.AwaitingGuarantee,
+  },
   { key: "rej", text: "Rejected", value: "Rejected" },
   { key: "cnl", text: "Cancelled", value: "Cancelled" }
 ];
