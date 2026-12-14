@@ -370,7 +370,7 @@ class BookingCreationClashTests(TestCase):
         target.refresh_from_db()
         self.assertEqual(target.status, BookingStatus.PENDING)
 
-    def test_approval_rejects_only_overlapping_pending_occurrences(self):
+    def test_approval_keeps_overlapping_pending_bookings_pending(self):
         competing = [self.existing(slot, BookingStatus.PENDING) for slot in self.slots]
         winner = self.existing(self.slots[0], BookingStatus.PENDING)
         self.user.role = Role.ADMIN
@@ -381,12 +381,9 @@ class BookingCreationClashTests(TestCase):
         for booking in competing:
             booking.refresh_from_db()
         self.assertEqual(winner.status, BookingStatus.APPROVED)
-        self.assertEqual(competing[0].status, BookingStatus.REJECTED)
-        self.assertEqual(competing[1].status, BookingStatus.PENDING)
-        self.assertEqual(competing[2].status, BookingStatus.PENDING)
-        self.assertEqual(
-            {booking.pk for booking in updated}, {winner.pk, competing[0].pk}
-        )
+        for booking in competing:
+            self.assertEqual(booking.status, BookingStatus.PENDING)
+        self.assertEqual({booking.pk for booking in updated}, {winner.pk})
 
 
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locking")

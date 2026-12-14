@@ -487,34 +487,11 @@ def update_booking_status(
             code="clashing_approved_bookings",
         )
 
-    clashing_pending_bookings = (
-        get_bookings(status=BookingStatus.PENDING, venue=booking.venue)
-        .exclude(end_date_time__lte=booking.start_date_time)
-        .exclude(start_date_time__gte=booking.end_date_time)
-        .exclude(id=booking.id)
-    )
-
-    id_to_previous_booking_status_mapping = {
-        pending_booking.id: BookingStatus.PENDING
-        for pending_booking in clashing_pending_bookings
-    }
-
-    id_to_previous_booking_status_mapping[booking.id] = current_booking_status
-
-    ## reject clashing pending bookings
-    clashing_pending_bookings.update(status=BookingStatus.REJECTED)
-
-    ## update current booking to APPROVED
+    ## Clashing pending bookings stay pending: an admin must reject them
+    ## manually, so approving one booking never rejects others automatically.
     booking.save(update_fields=["status"])
 
-    updated_bookings = [
-        booking
-        for booking in get_bookings(
-            id__in=id_to_previous_booking_status_mapping
-        ).select_related("booker__organization", "booker__profile_image", "venue")
-    ]
-
-    return updated_bookings, id_to_previous_booking_status_mapping
+    return [booking], {booking.id: current_booking_status}
 
 
 @transaction.atomic
