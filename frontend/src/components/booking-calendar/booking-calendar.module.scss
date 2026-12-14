@@ -1,6 +1,14 @@
 @use "../../base";
 
+.layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
 .calendarWrapper {
+  flex: 1;
+  min-width: 0;
   height: 80vh;
   min-height: 37.5rem;
   color: black;
@@ -24,4 +32,24 @@
 
 .cancelled {
   background-color: base.$light-grey-color !important;
+}
+
+@media (max-width: 1100px) {
+  .layout {
+    flex-direction: column;
+  }
+  .calendarWrapper {
+    width: 100%;
+    flex: none;
+  }
+  .layout > aside {
+    order: -1;
+  }
+}
+
+@media (max-width: 767px) {
+  .calendarWrapper {
+    height: 75dvh;
+    min-height: 32rem;
+  }
 }

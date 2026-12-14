@@ -5,3 +5,22 @@
     width: 100%;
   }
 }
+
+.deleteModal:global(.ui.modal) {
+  border-radius: 0;
+  :global(.header),
+  :global(.content),
+  :global(.actions) {
+    border-radius: 0;
+  }
+  :global(.actions) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  :global(.ui.button) {
+    margin: 0;
+    border-radius: 0;
+    min-height: 44px;
+  }
+}

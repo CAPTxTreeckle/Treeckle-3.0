@@ -1,0 +1,302 @@
+@use "../../base";
+
+.sidebar {
+  width: 360px;
+  box-sizing: border-box;
+  min-width: 0;
+  container-type: inline-size;
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 20px;
+  border: 1px solid #b9c3ca;
+  background: #fff;
+  color: #2c4a66;
+  border-radius: 0;
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #b9c3ca;
+    h3 {
+      margin: 0;
+    }
+  }
+  h4 {
+    margin: 0 0 12px;
+  }
+  label {
+    display: block;
+    font-weight: 600;
+    margin: 16px 0 8px;
+  }
+  input,
+  select {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    border: 1px solid #9aa9b5;
+    padding: 10px;
+    font: inherit;
+    font-size: 16px;
+    background: white;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    color: #2c4a66;
+    padding-right: 36px;
+    background-image:
+      linear-gradient(45deg, transparent 50%, #2c4a66 50%),
+      linear-gradient(135deg, #2c4a66 50%, transparent 50%);
+    background-position:
+      calc(100% - 18px) 50%,
+      calc(100% - 12px) 50%;
+    background-size: 6px 6px;
+    background-repeat: no-repeat;
+  }
+  input {
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  input:focus-visible,
+  select:focus-visible,
+  button:focus-visible {
+    outline: 2px solid base.$teal-color;
+    outline-offset: 2px;
+  }
+  :global(.ui.button) {
+    border-radius: 0;
+    box-shadow: none;
+    min-height: 44px;
+  }
+  &:focus-visible {
+    outline: 2px solid base.$teal-color;
+    outline-offset: 2px;
+  }
+}
+.details {
+  padding: 16px;
+  background: #eef2f4;
+  border: 1px solid #b9c3ca;
+  border-left: 4px solid base.$teal-color;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.help {
+  font-size: 13px;
+  color: #596974;
+  margin: 10px 0 16px;
+}
+.error {
+  font-size: 13px;
+  color: #9f3a38;
+  margin: 10px 0 16px;
+}
+.preview {
+  list-style: none;
+  padding: 0;
+  border: 1px solid #b9c3ca;
+  max-height: min(280px, 35dvh);
+  overflow-y: auto;
+  li {
+    padding: 12px;
+    border-bottom: 1px solid #ddd;
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+}
+@media (max-width: 1100px) {
+  .sidebar {
+    width: 100%;
+  }
+}
+.dateRows {
+  margin: 0;
+  > div {
+    display: flex;
+    gap: 12px;
+    margin: 12px 0;
+  }
+  dt {
+    flex: 0 0 45px;
+    color: #596974;
+  }
+  dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin: 0;
+    white-space: pre-wrap;
+  }
+}
+.custom {
+  padding: 16px;
+  border: 1px solid #ddd;
+  background: #eef2f4;
+}
+.interval {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  input {
+    width: 70px;
+  }
+}
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-top: 16px;
+  button {
+    min-height: 44px;
+    min-width: 0;
+    border: 1px solid #9aa9b5;
+    border-radius: 0;
+    box-shadow: none;
+    background: white;
+    color: #2c4a66;
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] {
+    background: #00b5ad;
+    color: #fff;
+  }
+}
+.gridLabel {
+  margin: 16px 0 8px;
+}
+.monthDays,
+.months {
+  display: grid;
+  margin-top: 12px;
+  button {
+    min-height: 44px;
+    min-width: 0;
+    padding: 6px 0;
+    border: 1px solid #9aa9b5;
+    border-radius: 0;
+    box-shadow: none;
+    background: #f5f5f5;
+    color: #2c4a66;
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] {
+    background: #00b5ad;
+    color: #fff;
+  }
+  button:focus-visible {
+    outline: 2px solid #2c4a66;
+    outline-offset: -3px;
+  }
+}
+.monthDays {
+  grid-template-columns: repeat(7, 1fr);
+}
+.months {
+  grid-template-columns: repeat(4, 1fr);
+  button {
+    min-height: 52px;
+  }
+}
+
+// Use available panel width, including when embedded in a narrow container.
+@container (max-width: 320px) {
+  .details,
+  .custom {
+    padding: 12px;
+  }
+  .weekdays,
+  .monthDays {
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  }
+  .months {
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  }
+  .dateRows > div {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+}
+@media (max-width: 480px) {
+  .sidebar {
+    padding: 12px;
+  }
+  .details,
+  .custom {
+    padding: 10px;
+  }
+  .weekdays,
+  .monthDays {
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  }
+  .months {
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  }
+}
+
+.weekdays,
+.monthDays,
+.months {
+  gap: 1px;
+  padding: 1px;
+  background: #9aa9b5;
+  button {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    font: inherit;
+    font-size: 14px;
+    background: #f5f5f5;
+  }
+  button[aria-pressed="true"] {
+    background: base.$teal-color;
+    color: #fff;
+    font-weight: 700;
+  }
+}
+
+.sidebar .boxDropdown:global(.ui.selection.dropdown) {
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid #9aa9b5;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: #2c4a66;
+  font-size: 16px;
+  :global(.menu) {
+    position: absolute;
+    z-index: 100;
+    border: 1px solid #9aa9b5 !important;
+    border-radius: 0 !important;
+    box-shadow: 0 8px 20px rgba(44, 74, 102, 0.18) !important;
+    background: #fff;
+    max-height: min(22rem, 45dvh) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+  :global(.menu > .item) {
+    min-height: 44px;
+    padding: 14px 12px !important;
+    border-bottom: 1px solid #e0e5e8;
+    border-radius: 0 !important;
+    white-space: normal;
+    font-size: 16px;
+  }
+  :global(.menu > .selected.item),
+  :global(.menu > .active.item) {
+    background: #e7f7f5 !important;
+    color: #135c56;
+    font-weight: 600;
+  }
+  :global(.menu > .active.item)::before {
+    content: "✓ ";
+  }
+}
