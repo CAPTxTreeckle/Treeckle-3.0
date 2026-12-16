@@ -1,3 +1,4 @@
+import type { RepeatRule } from "../utils/booking-recurrence";
 import { SemanticCOLORS } from "semantic-ui-react";
 
 import {
@@ -84,8 +85,20 @@ export type BookingAnalyticsData = {
 export type BookingPostData = {
   [TITLE]: string;
   [VENUE_ID]: number;
+  // Non-repeating time slots.
   [DATE_TIME_RANGES]: DateTimeRange[];
+  // Repeated time slots with their repeat rule, so the server can check them.
+  repeats?: RepeatPostData[];
+  // IANA time zone the repeats were chosen in, e.g. Asia/Singapore.
+  timeZone?: string;
   [FORM_RESPONSE_DATA]: BookingFormResponse[];
+};
+
+export type RepeatPostData = DateTimeRange & {
+  rule: RepeatRule;
+  count?: number;
+  endOn?: string;
+  [DATE_TIME_RANGES]: DateTimeRange[];
 };
 
 export type DateTimeRange = {
@@ -117,8 +130,8 @@ export type BookingPatchData = {
 };
 
 export type BulkBookingPatchData = {
-  booking_ids: number[]; 
-  [ACTION]: BookingStatusAction; 
+  booking_ids: number[];
+  [ACTION]: BookingStatusAction;
 };
 
 export enum BookingStatusAction {

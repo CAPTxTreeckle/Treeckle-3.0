@@ -382,12 +382,18 @@ describe("pending requests stay visible without blocking selections or repeats",
     ).toBe(true);
     expect(
       calendar.onSelecting({
+        start: new Date(pending.startDateTime - 3600000),
+        end: new Date(pending.startDateTime + 1800000),
+      }),
+    ).toBe(true);
+    expect(
+      calendar.onSelecting({
         start: new Date(pending.endDateTime),
         end: new Date(pending.endDateTime + 3600000),
       }),
     ).toBe(true);
   });
-  it("allows all repeat dates despite an already loaded pending overlap", async () => {
+  it("allows all repeat dates despite a pending overlap", async () => {
     const getBookings = vi.fn(() => Promise.resolve([pending]));
     mount(getBookings, [original], [pending]);
     choice("weekly");

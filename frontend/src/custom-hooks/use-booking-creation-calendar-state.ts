@@ -116,6 +116,8 @@ export default function useBookingCreationCalendarState({
         isFuture(selectingRange.start) &&
         isFuture(selectingRange.end) &&
         !overlapsBlockedHours(selectingRange) &&
+        // New selections may not overlap other new or approved bookings.
+        // Overlapping pending requests are allowed; an admin decides between them.
         !allBookings.some(
           ({ start, end, status }) =>
             (!status || status === BookingStatus.Approved) &&
@@ -176,7 +178,7 @@ export default function useBookingCreationCalendarState({
       };
       const request = ++repeatRequest.current;
       // Check draft conflicts locally, then use a fresh server response for
-      // submitted bookings: a previously loaded pending request may be cancelled.
+      // approved bookings: one loaded earlier may since have been revoked.
       let updated = replaceDraftSeries(newBookingPeriods, draft, repeat);
       const candidates = updated.filter(
         (period) => period.draft?.id === draft.id,
