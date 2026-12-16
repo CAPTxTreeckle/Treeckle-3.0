@@ -526,6 +526,23 @@ class BookingGuarantorTests(TestCase):
             response.json()[0]["guarantor"]["email"], "guarantor@example.com"
         )
 
+    def test_list_hides_guarantor_and_form_data_from_outsiders(self):
+        booking = self.create_booking()
+        booking.form_response_data = [{"answer": "secret"}]
+        booking.save()
+        params = {"guarantor_id": self.guarantor.id, "full_details": True}
+        for user, visible in (
+            (self.stranger, False),
+            (self.booker, True),
+            (self.guarantor, True),
+            (self.admin, True),
+        ):
+            response = self.client_for(user).get(reverse("bookings"), params)
+            self.assertEqual(response.status_code, 200)
+            [data] = response.json()
+            self.assertEqual(data["guarantor"] is not None, visible, user.email)
+            self.assertEqual("formResponseData" in data, visible, user.email)
+
     def test_deleted_guarantor_leaves_booking_resolvable(self):
         booking = self.create_booking()
         self.guarantor.delete()

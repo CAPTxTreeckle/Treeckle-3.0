@@ -305,9 +305,20 @@ class BookingsView(APIView):
 
         full_details = validated_data.get("full_details", False)
 
-        data = [
-            booking_to_json(booking, full_details=full_details) for booking in bookings
-        ]
+        data = []
+        for booking in bookings:
+            ## the list is org-wide; only admins and the people on a booking
+            ## may see its guarantor and form answers
+            involved = requester.role == Role.ADMIN or requester.id in (
+                booking.booker_id,
+                booking.guarantor_id,
+            )
+            booking_data = booking_to_json(
+                booking, full_details=full_details and involved
+            )
+            if not involved:
+                booking_data["guarantor"] = None
+            data.append(booking_data)
 
         return Response(data, status=status.HTTP_200_OK)
 
