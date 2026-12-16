@@ -543,6 +543,99 @@ class BookingGuarantorTests(TestCase):
             self.assertEqual(data["guarantor"] is not None, visible, user.email)
             self.assertEqual("formResponseData" in data, visible, user.email)
 
+    def other_org_user(self, role=Role.ADMIN):
+        other_org = Organization.objects.create(name="Other Org")
+        return User.objects.create(
+            organization=other_org, name="Other", email="other@example.com", role=role
+        )
+
+    def test_admin_cannot_single_update_other_organizations_booking(self):
+        booking = self.create_booking(status=BookingStatus.PENDING)
+        response = self.patch_action(
+            booking, self.other_org_user(), BookingStatusAction.APPROVE
+        )
+        self.assertNotEqual(response.status_code, 200)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.PENDING)
+
+    def test_guarantor_id_filter_cannot_reach_other_organization(self):
+        self.create_booking()
+        response = self.client_for(self.other_org_user(Role.RESIDENT)).get(
+            reverse("bookings"), {"guarantor_id": self.guarantor.id}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    def test_guarantor_email_is_matched_case_insensitively(self):
+        response = self.post_booking("  GUARANTOR@Example.COM ")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(Booking.objects.get().guarantor, self.guarantor)
+
+    def test_booker_cannot_be_own_guarantor_with_different_case(self):
+        response = self.post_booking("Booker@Example.com")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Booking.objects.exists())
+
+    def test_stranger_cannot_decline(self):
+        booking = self.create_booking()
+        response = self.patch_action(
+            booking, self.stranger, BookingStatusAction.DECLINE
+        )
+        self.assertEqual(response.status_code, 404)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.AWAITING_GUARANTEE)
+
+    def test_booker_cannot_guarantee_own_booking(self):
+        booking = self.create_booking()
+        response = self.patch_action(
+            booking, self.booker, BookingStatusAction.GUARANTEE
+        )
+        self.assertEqual(response.status_code, 403)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.AWAITING_GUARANTEE)
+
+    def test_admin_cannot_guarantee_on_guarantors_behalf(self):
+        booking = self.create_booking()
+        response = self.patch_action(
+            booking, self.admin, BookingStatusAction.GUARANTEE
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_guarantor_cannot_approve_reject_or_revoke(self):
+        for status, action in (
+            (BookingStatus.PENDING, BookingStatusAction.APPROVE),
+            (BookingStatus.PENDING, BookingStatusAction.REJECT),
+            (BookingStatus.APPROVED, BookingStatusAction.REVOKE),
+        ):
+            booking = self.create_booking(status=status)
+            response = self.patch_action(booking, self.guarantor, action)
+            self.assertEqual(response.status_code, 403, action)
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, status)
+            booking.delete()
+
+    def test_revoked_booking_keeps_its_guarantee(self):
+        booking = self.create_booking(status=BookingStatus.APPROVED)
+        response = self.patch_action(booking, self.admin, BookingStatusAction.REVOKE)
+        self.assertEqual(response.status_code, 200, response.content)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.PENDING)
+        ## the guarantor already vouched, so they can't take it back now
+        response = self.patch_action(
+            booking, self.guarantor, BookingStatusAction.DECLINE
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_guarantor_sees_form_answers_on_single_booking(self):
+        booking = self.create_booking()
+        booking.form_response_data = [{"answer": "secret"}]
+        booking.save()
+        url = reverse("single-booking", args=[booking.id])
+        response = self.client_for(self.guarantor).get(url)
+        self.assertEqual(response.status_code, 200)
+        ## 404, not 403: strangers aren't told the booking exists
+        self.assertEqual(self.client_for(self.stranger).get(url).status_code, 404)
+
     def test_deleted_guarantor_leaves_booking_resolvable(self):
         booking = self.create_booking()
         self.guarantor.delete()
