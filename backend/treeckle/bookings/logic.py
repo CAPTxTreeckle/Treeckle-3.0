@@ -504,7 +504,13 @@ def update_booking_status(
         .exists()
     ):
         raise BadRequest(
-            detail="Cannot return booking to pending because it clashes with an approved booking.",
+            detail=(
+                ## the guarantor didn't move it back; tell them what they can do
+                "This time slot has already been approved for another booking, "
+                "so this request can't go ahead. You can decline it."
+                if action == BookingStatusAction.GUARANTEE
+                else "Cannot return booking to pending because it clashes with an approved booking."
+            ),
             code="clashing_active_bookings",
         )
 

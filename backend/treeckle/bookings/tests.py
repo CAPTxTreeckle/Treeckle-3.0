@@ -331,6 +331,20 @@ class BookingGuarantorTests(TestCase):
         clashing.refresh_from_db()
         self.assertEqual(clashing.status, BookingStatus.AWAITING_GUARANTEE)
 
+    def test_guarantor_told_why_when_slot_was_approved_for_another_booking(self):
+        approved = self.create_booking(status=BookingStatus.PENDING)
+        clashing = self.create_booking()
+        update_booking_status(approved, BookingStatusAction.APPROVE, self.admin)
+        clashing.refresh_from_db()
+        with self.assertRaises(BadRequest) as raised:
+            update_booking_status(
+                clashing, BookingStatusAction.GUARANTEE, self.guarantor
+            )
+        self.assertIn("already been approved", str(raised.exception.detail))
+        self.assertIn("decline", str(raised.exception.detail))
+        clashing.refresh_from_db()
+        self.assertEqual(clashing.status, BookingStatus.AWAITING_GUARANTEE)
+
     ## ---- edge cases ----
 
     def client_for(self, user):
