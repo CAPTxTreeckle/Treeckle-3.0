@@ -4,6 +4,7 @@ import { toast } from "react-toastify";
 import { Button, Form, Grid, Segment } from "semantic-ui-react";
 
 import { useCreateBookings } from "../../custom-hooks/api/bookings-api";
+import { useGetSingleVenue } from "../../custom-hooks/api/venues-api";
 import useScrollToTop from "../../custom-hooks/use-scroll-to-top";
 import { useAppDispatch, useAppSelector } from "../../redux/hooks";
 import {
@@ -39,9 +40,20 @@ function BookingCreationFinalizeView() {
   const history = useHistory();
   const dispatch = useAppDispatch();
 
+  // a saved draft keeps the venue's settings from when it was picked, so reload
+  // them in case an admin has changed the guarantor setting since
+  const { venue: currentVenue, getSingleVenue } = useGetSingleVenue();
+  const selectedVenueId = selectedVenue?.id;
+  useEffect(() => {
+    if (selectedVenueId !== undefined) {
+      getSingleVenue(selectedVenueId).catch((error) => console.error(error));
+    }
+  }, [getSingleVenue, selectedVenueId]);
+
   useScrollToTop();
 
-  const { venueFormProps } = selectedVenue ?? {};
+  const venueFormProps =
+    currentVenue?.venueFormProps ?? selectedVenue?.venueFormProps;
   const { title, bookingFormResponses } = bookingFormProps ?? {};
   const isValid =
     selectedVenue && newBookingPeriods && newBookingPeriods.length > 0 && title;
