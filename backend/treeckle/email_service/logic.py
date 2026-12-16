@@ -227,13 +227,18 @@ def send_updated_booking_emails(
             )
             if subscription.email != booker.email
         ]
-        if previous_status != BookingStatus.AWAITING_GUARANTEE:
-            cc_emails = admin_emails
-        elif new_status == BookingStatus.PENDING:
-            ## guaranteed: this is the admins' first notice of the booking
-            cc_emails = guarantor_emails + admin_emails
-        else:
+        if (
+            previous_status == BookingStatus.AWAITING_GUARANTEE
+            and new_status != BookingStatus.PENDING
+        ):
+            ## never guaranteed, so admins never heard of it
             cc_emails = guarantor_emails
+        elif new_status == BookingStatus.CANCELLED:
+            cc_emails = admin_emails
+        else:
+            ## guaranteed, approved, rejected or revoked: the guarantor vouched
+            ## for it, so keep them in the loop alongside the admins
+            cc_emails = guarantor_emails + admin_emails
 
         email = EmailMultiAlternatives(
             subject=subject, body=plain_message, to=[booker.email], cc=cc_emails

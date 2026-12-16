@@ -434,6 +434,27 @@ class BookingGuarantorTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].cc, ["guarantor@example.com"])
 
+    def test_final_decision_cc_guarantor_and_admins(self):
+        BookingNotificationSubscription.objects.create(
+            name="Admin", email="notify@example.com", venue=self.venue
+        )
+        ## revoke first: once a slot is approved, revoking a clashing one is refused
+        for status, action, outcome in (
+            (BookingStatus.APPROVED, BookingStatusAction.REVOKE, "revoked"),
+            (BookingStatus.PENDING, BookingStatusAction.REJECT, "rejected"),
+            (BookingStatus.PENDING, BookingStatusAction.APPROVE, "approved"),
+        ):
+            mail.outbox.clear()
+            booking = self.create_booking(status=status)
+            response = self.patch_action(booking, self.admin, action)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertEqual(
+                sorted(mail.outbox[0].cc),
+                ["guarantor@example.com", "notify@example.com"],
+            )
+            self.assertIn(outcome, mail.outbox[0].subject)
+
     def test_guarantee_emails_booker_guarantor_and_admins(self):
         BookingNotificationSubscription.objects.create(
             name="Admin", email="notify@example.com", venue=self.venue
