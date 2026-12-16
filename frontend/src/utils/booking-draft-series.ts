@@ -1,5 +1,9 @@
 import { format, subDays } from "date-fns";
-import type { DateTimeRange } from "../types/bookings";
+import type {
+  BookingPostData,
+  DateTimeRange,
+  RepeatPostData,
+} from "../types/bookings";
 import {
   getBookingRecurrences,
   getBookingRecurrencesUntil,
@@ -265,6 +269,54 @@ export function removeDraftFutureOccurrences(
       : [{ ...period, draft }];
   });
   return resetSingleOccurrence(remaining, source.id);
+}
+
+// Keep in step with backend/treeckle/bookings/recurrence.py.
+export const MAX_SINGLE_BOOKINGS_PER_REQUEST = 20;
+export const MAX_REPEATS_PER_REQUEST = 10;
+
+/**
+ * Split the draft into non-repeating slots and repeats with their rules, so
+ * the server can check repeated slots against the 20-week limit.
+ */
+export function getBookingPostRanges(
+  periods: DraftBookingPeriod[],
+): Pick<BookingPostData, "dateTimeRanges" | "repeats"> {
+  const dateTimeRanges: DateTimeRange[] = [];
+  const repeats = new Map<string, RepeatPostData>();
+  for (const period of periods) {
+    const range = {
+      startDateTime: period.startDateTime,
+      endDateTime: period.endDateTime,
+    };
+    const draft = draftSeriesFor(period);
+    const repeat = draft.repeat;
+    if (!repeat || repeat.choice === "never") {
+      dateTimeRanges.push(range);
+      continue;
+    }
+    const existing = repeats.get(draft.id);
+    if (existing) {
+      existing.dateTimeRanges.push(range);
+      continue;
+    }
+    repeats.set(draft.id, {
+      startDateTime: draft.anchorStart ?? draft.start,
+      endDateTime: draft.anchorEnd ?? draft.end,
+      rule: repeat.rule,
+      ...(repeat.endOn ? { endOn: repeat.endOn } : { count: repeat.count }),
+      dateTimeRanges: [range],
+    });
+  }
+  if (dateTimeRanges.length > MAX_SINGLE_BOOKINGS_PER_REQUEST)
+    throw new Error(
+      `Choose at most ${MAX_SINGLE_BOOKINGS_PER_REQUEST} non-repeating time slots per request.`,
+    );
+  if (repeats.size > MAX_REPEATS_PER_REQUEST)
+    throw new Error(
+      `Choose at most ${MAX_REPEATS_PER_REQUEST} repeats per request.`,
+    );
+  return { dateTimeRanges, repeats: Array.from(repeats.values()) };
 }
 
 /** Check saved drafts as well as newly generated repeats before submission. */

@@ -291,11 +291,11 @@ export function useUpdateBulkBookingStatus() {
     () =>
       errorHandlerWrapper(
         async (bookingIds: number[], action: BookingStatusAction) => {
-          const url = `/bookings/bulk`; 
-          
-          const data: BulkBookingPatchData = { 
-            booking_ids: bookingIds, 
-            action 
+          const url = `/bookings/bulk`;
+
+          const data: BulkBookingPatchData = {
+            booking_ids: bookingIds,
+            action,
           };
 
           const { data: updatedBookings = [] } = await apiCall({

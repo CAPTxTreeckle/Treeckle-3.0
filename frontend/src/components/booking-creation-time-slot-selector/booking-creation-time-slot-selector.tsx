@@ -126,6 +126,9 @@ function BookingCreationTimeSlotSelector() {
     didUpdateNewBookingPeriods,
   });
 
+  // The booking whose details are open; deleting any booking closes them.
+  const [selectedBooking, setSelectedBooking] =
+    useState<CalendarBooking | null>(null);
   const [deletingBooking, setDeletingBooking] =
     useState<CalendarBooking | null>(null);
   const isFirstOccurrence =
@@ -142,6 +145,7 @@ function BookingCreationTimeSlotSelector() {
       setDeletingBooking(booking);
     } else {
       removeNewBooking(booking);
+      setSelectedBooking(null);
     }
   };
   const confirmDelete = (scope: "one" | "series") => {
@@ -150,6 +154,7 @@ function BookingCreationTimeSlotSelector() {
     else if (isFirstOccurrence) removeNewBookingSeries(deletingBooking);
     else removeFutureBookings(deletingBooking);
     setDeletingBooking(null);
+    setSelectedBooking(null);
   };
 
   // drafts saved before venues had these settings fall back to the defaults
@@ -301,8 +306,10 @@ function BookingCreationTimeSlotSelector() {
               <strong>Note:</strong> You are <strong>not</strong> allowed to
               make <Label as="span" color="teal" content="New" /> bookings which
               overlap with existing{" "}
-              <Label as="span" color="green" content="Approved" /> bookings.
-              Pending requests do not reserve a time slot.
+              <Label as="span" color="green" content="Approved" /> bookings. You
+              may request a time that overlaps a{" "}
+              <Label as="span" color="orange" content="Pending" /> booking; an
+              admin will decide which request to approve.
             </p>
           </Message.Content>
         </Message>
@@ -325,10 +332,14 @@ function BookingCreationTimeSlotSelector() {
                   key={label}
                   color="teal"
                   content={label}
-                  onClick={(e) => onSelectEvent(booking, e, true)}
+                  onClick={(e) => {
+                    setSelectedBooking(booking);
+                    onSelectEvent(booking, e, true);
+                  }}
                   onRemove={(e) => {
                     e.stopPropagation();
                     removeNewBooking(booking);
+                    setSelectedBooking(null);
                   }}
                 />
               );
@@ -352,6 +363,8 @@ function BookingCreationTimeSlotSelector() {
           onRemoveEvent={requestDelete}
           onDrillDown={onDrillDown}
           onRepeatSlot={onRepeatSlot}
+          selectedEvent={selectedBooking}
+          onSelectedEventChange={setSelectedBooking}
           selectable
           longPressThreshold={50}
         />

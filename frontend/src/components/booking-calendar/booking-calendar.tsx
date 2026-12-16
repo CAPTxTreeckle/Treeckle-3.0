@@ -55,6 +55,21 @@ const eventPropGetter: EventPropGetter<CalendarBooking> = ({ status }) => ({
   }),
 });
 
+const getSelectableEventPropGetter =
+  (selectedDraftId?: string): EventPropGetter<CalendarBooking> =>
+  (event, ...rest) => {
+    const { className } = eventPropGetter(event, ...rest);
+    if (!event.draft || event.status) return { className };
+    return {
+      className: clsx(
+        className,
+        event.draft.id === selectedDraftId
+          ? styles.selected
+          : styles.unselected,
+      ),
+    };
+  };
+
 const VIEWS = [Views.MONTH, Views.WEEK, Views.DAY];
 
 type Props = Omit<
@@ -73,6 +88,10 @@ type Props = Omit<
     ) => Promise<void>;
     onRemoveEvent: (event: CalendarBooking) => void;
     onSelectSlot: (slot: SlotInfo) => CalendarBooking | void;
+    // The booking whose details are shown beside the calendar, kept by the
+    // parent so that deleting a booking can close its details.
+    selectedEvent: CalendarBooking | null;
+    onSelectedEventChange: (event: CalendarBooking | null) => void;
   }>;
 
 function BookingCalendar(props: Props) {
@@ -81,9 +100,22 @@ function BookingCalendar(props: Props) {
     onSelectEvent,
     onSelectSlot,
     onRemoveEvent,
+    selectedEvent: repeatEvent = null,
+    onSelectedEventChange,
     ...calendarProps
   } = props;
-  const [repeatEvent, setRepeatEvent] = useState<CalendarBooking | null>(null);
+  // Leaving the day view hides the details but keeps the selection, so they
+  // open again on returning to the day view.
+  const [detailsHidden, setDetailsHidden] = useState(false);
+  const [previousView, setPreviousView] = useState(calendarProps.view);
+  if (calendarProps.view !== previousView) {
+    setPreviousView(calendarProps.view);
+    setDetailsHidden(calendarProps.view !== Views.DAY);
+  }
+  const setRepeatEvent = (event: CalendarBooking | null) => {
+    setDetailsHidden(false);
+    onSelectedEventChange?.(event);
+  };
   const currentEvent = !repeatEvent
     ? null
     : repeatEvent.draft
@@ -95,13 +127,15 @@ function BookingCalendar(props: Props) {
             event.draft?.id ===
             `draft:${repeatEvent?.start.getTime()}:${repeatEvent?.end.getTime()}`,
         ) ?? repeatEvent);
-  const sidebarEvent = currentEvent?.draft
-    ? {
-        ...currentEvent,
-        start: new Date(currentEvent.draft.start),
-        end: new Date(currentEvent.draft.end),
-      }
-    : currentEvent;
+  const sidebarEvent = detailsHidden
+    ? null
+    : currentEvent?.draft
+      ? {
+          ...currentEvent,
+          start: new Date(currentEvent.draft.start),
+          end: new Date(currentEvent.draft.end),
+        }
+      : currentEvent;
   return (
     <div className={styles.layout}>
       <div className={styles.calendarWrapper}>
@@ -140,7 +174,12 @@ function BookingCalendar(props: Props) {
           }}
           dayPropGetter={dayPropGetter}
           slotPropGetter={slotPropGetter}
-          eventPropGetter={eventPropGetter}
+          eventPropGetter={
+            // Selected bookings are only highlighted in the day view.
+            onRepeatSlot && calendarProps.view === Views.DAY
+              ? getSelectableEventPropGetter(currentEvent?.draft?.id)
+              : eventPropGetter
+          }
           {...calendarProps}
           tooltipAccessor={
             onRepeatSlot ? () => "" : calendarProps.tooltipAccessor
