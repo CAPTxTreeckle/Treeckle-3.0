@@ -45,6 +45,7 @@ const STATUS_STACKS = [
     color: "#b58105",
   },
   { key: "rejectedCount", label: "Rejected", color: "#db2828" },
+  { key: "declinedCount", label: "Declined", color: "#a5673f" },
   { key: "cancelledCount", label: "Cancelled", color: "#767676" },
 ] as const;
 

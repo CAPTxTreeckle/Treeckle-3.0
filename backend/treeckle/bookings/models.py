@@ -12,6 +12,8 @@ class BookingStatus(models.TextChoices):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
+    ## the guarantor said no: final, admins can't change it
+    DECLINED = "DECLINED"
     CANCELLED = "CANCELLED"
 
 
@@ -40,8 +42,6 @@ class Booking(TimestampedModel):
     ## set once the guarantor guarantees; a rejected booking without it must go
     ## back to its guarantor rather than straight to the admins
     guaranteed = models.BooleanField(default=False)
-    ## the guarantor's "no" is final: admins can't approve, reject or revoke it
-    guarantor_declined = models.BooleanField(default=False)
     venue = models.ForeignKey(Venue, on_delete=models.CASCADE)
     start_date_time = models.DateTimeField()
     end_date_time = models.DateTimeField()

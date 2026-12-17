@@ -50,7 +50,8 @@ const eventPropGetter: EventPropGetter<CalendarBooking> = ({ status }) => ({
     [styles.pending]:
       status === BookingStatus.Pending ||
       status === BookingStatus.AwaitingGuarantee,
-    [styles.rejected]: status === BookingStatus.Rejected,
+    [styles.rejected]:
+      status === BookingStatus.Rejected || status === BookingStatus.Declined,
     [styles.cancelled]: status === BookingStatus.Cancelled,
   }),
 });

@@ -75,18 +75,13 @@ function BookingBaseTable({
 
   const StatusButtonRenderer: ColumnShape<BookingViewProps>["cellRenderer"] =
     useCallback(
-      ({
-        rowData: { status, id, guarantorDeclined },
-      }: {
-        rowData: BookingViewProps;
-      }) =>
+      ({ rowData: { status, id } }: { rowData: BookingViewProps }) =>
         status &&
         id !== undefined && (
           <BookingStatusButton
             bookingId={id}
             status={status}
             adminView={adminView}
-            locked={guarantorDeclined}
           />
         ),
       [adminView],

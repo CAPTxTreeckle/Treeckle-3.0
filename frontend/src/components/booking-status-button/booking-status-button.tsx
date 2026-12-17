@@ -21,8 +21,6 @@ type Props = {
   adminView?: boolean;
   // the guarantor's list: just the status, nothing to change
   guarantorView?: boolean;
-  // e.g. declined by the guarantor: admins can't change it either
-  locked?: boolean;
   // shown in the user's cancel confirmation, e.g. "MPSH · 19/11/2026 7.00 PM - 10.30 PM"
   details?: string;
 };
@@ -32,7 +30,6 @@ function BookingStatusButton({
   status,
   adminView,
   guarantorView,
-  locked,
   details,
 }: Props) {
   const { updateBookingStatus, loading } = useUpdateBookingStatus();
@@ -115,13 +112,14 @@ function BookingStatusButton({
       />
     );
 
-    if (guarantorView || (adminView && locked)) {
+    if (guarantorView) {
       return [];
     }
 
     if (!adminView) {
       return status === BookingStatus.Cancelled ||
-        status === BookingStatus.Rejected
+        status === BookingStatus.Rejected ||
+        status === BookingStatus.Declined
         ? []
         : [cancelButton];
     }
@@ -144,7 +142,6 @@ function BookingStatusButton({
     status,
     adminView,
     guarantorView,
-    locked,
     updateBookingStatus,
     dispatch,
   ]);
@@ -216,7 +213,7 @@ function BookingStatusButton({
     );
   }
 
-  const statusButton = (
+  return (
     <Popup
       trigger={
         <Button
@@ -248,16 +245,6 @@ function BookingStatusButton({
       hideOnScroll
       disabled={loading}
     />
-  );
-
-  // a declined booking looks like any rejection; say why it can't be changed
-  return adminView && locked ? (
-    <div>
-      {statusButton}
-      <div className={styles.lockedNote}>guarantor declined</div>
-    </div>
-  ) : (
-    statusButton
   );
 }
 

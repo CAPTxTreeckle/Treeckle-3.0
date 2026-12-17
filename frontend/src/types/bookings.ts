@@ -66,6 +66,7 @@ export type VenueBookingAnalytics = {
   approvedCount: number;
   pendingCount: number;
   rejectedCount: number;
+  declinedCount: number;
   cancelledCount: number;
 };
 
@@ -113,8 +114,6 @@ export type BookingData = BaseData & {
   [TITLE]: string;
   [BOOKER]: UserData;
   guarantor?: UserData | null;
-  // the guarantor declined: admins can no longer change it
-  guarantorDeclined?: boolean;
   [VENUE]: VenueData;
   [START_DATE_TIME]: number;
   [END_DATE_TIME]: number;
@@ -154,6 +153,8 @@ export enum BookingStatus {
   Pending = "PENDING",
   Approved = "APPROVED",
   Rejected = "REJECTED",
+  // the guarantor said no: final, admins can't change it
+  Declined = "DECLINED",
   Cancelled = "CANCELLED",
 }
 
@@ -168,6 +169,7 @@ export const BOOKING_STATUS_DETAILS = new Map<
     },
   ],
   [BookingStatus.Cancelled, { color: "grey" }],
+  [BookingStatus.Declined, { color: "brown" }],
   [BookingStatus.AwaitingGuarantee, { color: "yellow" }],
   [BookingStatus.Pending, { color: "orange" }],
   [

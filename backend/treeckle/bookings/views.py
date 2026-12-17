@@ -215,7 +215,7 @@ class BookingAnalyticsView(APIView):
                 name="statuses",
                 type=OpenApiTypes.STR,
                 location=OpenApiParameter.QUERY,
-                description="Comma-separated list of booking statuses (PENDING,APPROVED,REJECTED,CANCELLED)",
+                description="Comma-separated list of booking statuses (AWAITING_GUARANTEE,PENDING,APPROVED,REJECTED,DECLINED,CANCELLED)",
                 required=False,
             ),
             OpenApiParameter(

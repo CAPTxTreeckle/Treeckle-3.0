@@ -298,11 +298,17 @@ class BookingGuarantorTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.status, BookingStatus.PENDING)
 
-    def test_decline_moves_to_rejected(self):
+    def test_decline_moves_to_declined(self):
         booking = self.create_booking()
-        update_booking_status(booking, BookingStatusAction.DECLINE, self.guarantor)
+        response = self.patch_action(
+            booking, self.guarantor, BookingStatusAction.DECLINE
+        )
+        self.assertEqual(response.status_code, 200, response.content)
         booking.refresh_from_db()
-        self.assertEqual(booking.status, BookingStatus.REJECTED)
+        self.assertEqual(booking.status, BookingStatus.DECLINED)
+        ## the booker is told it was declined, cc the guarantor only
+        self.assertIn("declined", mail.outbox[-1].subject)
+        self.assertEqual(mail.outbox[-1].cc, ["guarantor@example.com"])
 
     def test_only_guarantor_can_guarantee(self):
         booking = self.create_booking()
@@ -352,7 +358,6 @@ class BookingGuarantorTests(TestCase):
         ):
             booking.refresh_from_db()
             self.assertEqual(booking.status, status)
-            self.assertFalse(booking.guarantor_declined)
         ## the auto-rejected booker is told, guarantor copied, admins not
         rejected_mail = [m for m in mail.outbox if "rejected" in m.subject]
         self.assertEqual(len(rejected_mail), 1)
@@ -708,16 +713,18 @@ class BookingGuarantorTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         booking.refresh_from_db()
-        self.assertEqual(booking.status, BookingStatus.REJECTED)
+        self.assertEqual(booking.status, BookingStatus.DECLINED)
         self.assertEqual(mail.outbox, [])
 
-    def test_declined_booking_is_flagged_and_booker_can_still_cancel(self):
+    def test_declined_booking_is_listed_and_filterable_and_booker_can_cancel(self):
         booking = self.create_booking()
         self.patch_action(booking, self.guarantor, BookingStatusAction.DECLINE)
+        self.create_booking()  ## still awaiting, must not match the filter
         response = self.client_for(self.admin).get(
-            reverse("bookings"), {"guarantor_id": self.guarantor.id}
+            reverse("bookings"), {"statuses": "DECLINED"}
         )
-        self.assertTrue(response.json()[0]["guarantorDeclined"])
+        self.assertEqual([b["id"] for b in response.json()], [booking.id])
+        self.assertEqual(response.json()[0]["status"], "DECLINED")
         response = self.patch_action(booking, self.booker, BookingStatusAction.CANCEL)
         self.assertEqual(response.status_code, 200, response.content)
 

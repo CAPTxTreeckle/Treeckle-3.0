@@ -96,7 +96,6 @@ def booking_to_json(
         TITLE: booking.title,
         BOOKER: user_to_json(booking.booker),
         "guarantor": booking.guarantor and user_to_json(booking.guarantor),
-        "guarantor_declined": booking.guarantor_declined,
         VENUE: venue_to_json(booking.venue, full_details=False),
         START_DATE_TIME: parse_datetime_to_ms_timestamp(booking.start_date_time),
         END_DATE_TIME: parse_datetime_to_ms_timestamp(booking.end_date_time),
@@ -275,6 +274,7 @@ def get_booking_analytics(
                 "approved_count": 0,
                 "pending_count": 0,
                 "rejected_count": 0,
+                "declined_count": 0,
                 "cancelled_count": 0,
             },
         )
@@ -455,7 +455,7 @@ def update_booking_status(
             code="no_update_booking_permission",
         )
 
-    if booking.guarantor_declined and action in (
+    if current_booking_status == BookingStatus.DECLINED and action in (
         BookingStatusAction.APPROVE,
         BookingStatusAction.REJECT,
         BookingStatusAction.REVOKE,
@@ -489,8 +489,7 @@ def update_booking_status(
         booking.status = BookingStatus.PENDING
         booking.guaranteed = True
     elif action == BookingStatusAction.DECLINE:
-        booking.status = BookingStatus.REJECTED
-        booking.guarantor_declined = True
+        booking.status = BookingStatus.DECLINED
     elif action == BookingStatusAction.CANCEL:
         booking.status = BookingStatus.CANCELLED
     elif (
@@ -550,7 +549,7 @@ def update_booking_status(
 
     ## immediately update if new status is not APPROVED
     if booking.status != BookingStatus.APPROVED:
-        booking.save(update_fields=["status", "guaranteed", "guarantor_declined"])
+        booking.save(update_fields=["status", "guaranteed"])
 
         return [booking], {booking.id: current_booking_status}
 

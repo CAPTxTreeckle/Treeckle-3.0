@@ -44,6 +44,7 @@ const statusOptions = [
     value: BookingStatus.AwaitingGuarantee,
   },
   { key: "rej", text: "Rejected", value: "Rejected" },
+  { key: "dec", text: "Declined", value: BookingStatus.Declined },
   { key: "cnl", text: "Cancelled", value: "Cancelled" }
 ];
 
