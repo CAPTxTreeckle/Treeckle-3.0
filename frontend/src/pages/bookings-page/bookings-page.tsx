@@ -47,8 +47,8 @@ function BookingsPage() {
         _getBookings({ queryParams: { userId } }),
         getGuaranteeBookings({
           queryParams: {
+            // every status, so handled and past requests stay listed
             guarantorId: userId,
-            statuses: [BookingStatus.AwaitingGuarantee],
             // details rows open without a second request
             fullDetails: true,
           },
@@ -60,23 +60,27 @@ function BookingsPage() {
     [_getBookings, getGuaranteeBookings, dispatch, userId],
   );
 
-  const tabOptions: TabOption[] = useMemo(
-    () => [
+  const tabOptions: TabOption[] = useMemo(() => {
+    const awaitingCount = guaranteeBookings.filter(
+      (booking) => booking.status === BookingStatus.AwaitingGuarantee,
+    ).length;
+
+    return [
       {
         name: "Table",
         pane: <BookingUserTable />,
       },
       {
         key: "guarantee",
-        name: guaranteeBookings.length
-          ? `Guarantor requests (${guaranteeBookings.length})`
+        name: awaitingCount
+          ? `Guarantor requests (${awaitingCount})`
           : "Guarantor requests",
         label: (
           <>
             Guarantor Requests
-            {guaranteeBookings.length > 0 && (
+            {awaitingCount > 0 && (
               <Label color="yellow" circular size="small">
-                {guaranteeBookings.length}
+                {awaitingCount}
               </Label>
             )}
           </>
@@ -84,9 +88,13 @@ function BookingsPage() {
         pane: (
           <BookingGuaranteeSection
             bookings={guaranteeBookings}
-            onHandled={(id) =>
+            onHandled={(updatedBookings) =>
               setGuaranteeBookings((current) =>
-                current.filter((booking) => booking.id !== id),
+                current.map(
+                  (booking) =>
+                    updatedBookings.find(({ id }) => id === booking.id) ??
+                    booking,
+                ),
               )
             }
             onFailed={() => {
@@ -101,9 +109,8 @@ function BookingsPage() {
         name: "Calendar",
         pane: <BookingUserCalendar />,
       },
-    ],
-    [guaranteeBookings, getBookings],
-  );
+    ];
+  }, [guaranteeBookings, getBookings]);
 
   useEffect(() => {
     getBookings(setBookingsAction).catch((error) => console.error(error));

@@ -206,11 +206,17 @@ class BookingGuarantorTests(TestCase):
             organization=self.organization, name=email, email=email, role=role
         )
 
-    def create_booking(self, status=BookingStatus.AWAITING_GUARANTEE):
+    def create_booking(self, status=BookingStatus.AWAITING_GUARANTEE, guaranteed=None):
         return Booking.objects.create(
             title="Band practice",
             booker=self.booker,
             guarantor=self.guarantor,
+            ## pending/approved bookings got there by being guaranteed
+            guaranteed=(
+                status in (BookingStatus.PENDING, BookingStatus.APPROVED)
+                if guaranteed is None
+                else guaranteed
+            ),
             venue=self.venue,
             start_date_time=self.start,
             end_date_time=self.end,
@@ -323,19 +329,40 @@ class BookingGuarantorTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.status, BookingStatus.CANCELLED)
 
-    def test_approval_leaves_clashing_unguaranteed_bookings_for_admins(self):
-        ## admins resolve clashes themselves; approving never auto-rejects others
+    def test_approval_auto_rejects_clashing_unguaranteed_bookings(self):
         approved = self.create_booking(status=BookingStatus.PENDING)
         clashing = self.create_booking()
-        update_booking_status(approved, BookingStatusAction.APPROVE, self.admin)
-        clashing.refresh_from_db()
-        self.assertEqual(clashing.status, BookingStatus.AWAITING_GUARANTEE)
+        clashing_pending = self.create_booking(status=BookingStatus.PENDING)
+        later = self.create_booking()
+        later.start_date_time = self.end  ## touching, not overlapping
+        later.end_date_time = self.end + timedelta(hours=1)
+        later.save()
+
+        response = self.patch_action(approved, self.admin, BookingStatusAction.APPROVE)
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            sorted(b["id"] for b in response.json()), sorted([approved.id, clashing.id])
+        )
+        for booking, status in (
+            (clashing, BookingStatus.REJECTED),
+            ## guaranteed clashes stay for the admin to decide
+            (clashing_pending, BookingStatus.PENDING),
+            (later, BookingStatus.AWAITING_GUARANTEE),
+        ):
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, status)
+            self.assertFalse(booking.guarantor_declined)
+        ## the auto-rejected booker is told, guarantor copied, admins not
+        rejected_mail = [m for m in mail.outbox if "rejected" in m.subject]
+        self.assertEqual(len(rejected_mail), 1)
+        self.assertEqual(rejected_mail[0].cc, ["guarantor@example.com"])
 
     def test_guarantor_told_why_when_slot_was_approved_for_another_booking(self):
-        approved = self.create_booking(status=BookingStatus.PENDING)
+        ## reachable when an unguaranteed request was revoked back to its
+        ## guarantor after another booking took the slot
+        self.create_booking(status=BookingStatus.APPROVED)
         clashing = self.create_booking()
-        update_booking_status(approved, BookingStatusAction.APPROVE, self.admin)
-        clashing.refresh_from_db()
         with self.assertRaises(BadRequest) as raised:
             update_booking_status(
                 clashing, BookingStatusAction.GUARANTEE, self.guarantor
@@ -596,9 +623,7 @@ class BookingGuarantorTests(TestCase):
 
     def test_admin_cannot_guarantee_on_guarantors_behalf(self):
         booking = self.create_booking()
-        response = self.patch_action(
-            booking, self.admin, BookingStatusAction.GUARANTEE
-        )
+        response = self.patch_action(booking, self.admin, BookingStatusAction.GUARANTEE)
         self.assertEqual(response.status_code, 403)
 
     def test_guarantor_cannot_approve_reject_or_revoke(self):
@@ -625,6 +650,96 @@ class BookingGuarantorTests(TestCase):
             booking, self.guarantor, BookingStatusAction.DECLINE
         )
         self.assertEqual(response.status_code, 400)
+
+    def test_admin_cannot_skip_guarantor_by_rejecting_then_approving(self):
+        booking = self.create_booking()
+        self.patch_action(booking, self.admin, BookingStatusAction.REJECT)
+        response = self.patch_action(booking, self.admin, BookingStatusAction.APPROVE)
+        self.assertEqual(response.status_code, 400)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.REJECTED)
+
+    def test_revoking_admin_rejection_returns_it_to_the_guarantor(self):
+        booking = self.create_booking()
+        self.patch_action(booking, self.admin, BookingStatusAction.REJECT)
+        mail.outbox.clear()
+        response = self.patch_action(booking, self.admin, BookingStatusAction.REVOKE)
+        self.assertEqual(response.status_code, 200, response.content)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.AWAITING_GUARANTEE)
+        self.assertIn("revoked", mail.outbox[0].subject)
+        self.assertIn("guarantor@example.com", mail.outbox[0].cc)
+        ## the guarantor can act on it again
+        response = self.patch_action(
+            booking, self.guarantor, BookingStatusAction.GUARANTEE
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def test_revoke_to_guarantor_refused_when_slot_since_approved(self):
+        ## admin rejects before a guarantee, then approves a rival for the slot
+        booking = self.create_booking()
+        self.patch_action(booking, self.admin, BookingStatusAction.REJECT)
+        rival = self.create_booking(status=BookingStatus.PENDING)
+        self.patch_action(rival, self.admin, BookingStatusAction.APPROVE)
+        mail.outbox.clear()
+        response = self.patch_action(booking, self.admin, BookingStatusAction.REVOKE)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("return booking to its guarantor", str(response.content))
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.REJECTED)
+        self.assertEqual(mail.outbox, [])
+
+    def test_admin_cannot_change_a_guarantor_declined_booking(self):
+        booking = self.create_booking()
+        self.patch_action(booking, self.guarantor, BookingStatusAction.DECLINE)
+        mail.outbox.clear()
+        for action in (
+            BookingStatusAction.APPROVE,
+            BookingStatusAction.REVOKE,
+            BookingStatusAction.REJECT,
+        ):
+            response = self.patch_action(booking, self.admin, action)
+            self.assertEqual(response.status_code, 400, action)
+            self.assertIn("guarantor declined", str(response.content))
+        response = self.client_for(self.admin).patch(
+            reverse("bulk-bookings"),
+            {"booking_ids": [booking.id], "action": "APPROVE"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.REJECTED)
+        self.assertEqual(mail.outbox, [])
+
+    def test_declined_booking_is_flagged_and_booker_can_still_cancel(self):
+        booking = self.create_booking()
+        self.patch_action(booking, self.guarantor, BookingStatusAction.DECLINE)
+        response = self.client_for(self.admin).get(
+            reverse("bookings"), {"guarantor_id": self.guarantor.id}
+        )
+        self.assertTrue(response.json()[0]["guarantorDeclined"])
+        response = self.patch_action(booking, self.booker, BookingStatusAction.CANCEL)
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def test_guaranteed_then_rejected_can_still_be_approved(self):
+        booking = self.create_booking()
+        self.patch_action(booking, self.guarantor, BookingStatusAction.GUARANTEE)
+        self.patch_action(booking, self.admin, BookingStatusAction.REJECT)
+        response = self.patch_action(booking, self.admin, BookingStatusAction.APPROVE)
+        self.assertEqual(response.status_code, 200, response.content)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.APPROVED)
+
+    def test_bulk_approve_cannot_skip_guarantor_after_rejection(self):
+        booking = self.create_booking(status=BookingStatus.REJECTED)
+        response = self.client_for(self.admin).patch(
+            reverse("bulk-bookings"),
+            {"booking_ids": [booking.id], "action": "APPROVE"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, BookingStatus.REJECTED)
 
     def test_guarantor_sees_form_answers_on_single_booking(self):
         booking = self.create_booking()

@@ -194,7 +194,7 @@ def send_updated_booking_emails(
                 if new_status == BookingStatus.PENDING
                 else new_status.lower()
             )
-        elif new_status == BookingStatus.PENDING:
+        elif new_status in (BookingStatus.PENDING, BookingStatus.AWAITING_GUARANTEE):
             outcome = "revoked"
         else:
             outcome = new_status.lower()

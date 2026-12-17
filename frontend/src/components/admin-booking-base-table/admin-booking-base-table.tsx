@@ -66,7 +66,7 @@ function BookingBaseTable({
   defaultActionColumnWidth = 100,
   selectedBookingIds = new Set(),
   onSelectionChange,
-  
+
   children,
   ...props
 }: Props) {
@@ -75,18 +75,23 @@ function BookingBaseTable({
 
   const StatusButtonRenderer: ColumnShape<BookingViewProps>["cellRenderer"] =
     useCallback(
-      ({ rowData: { status, id } }: { rowData: BookingViewProps }) =>
+      ({
+        rowData: { status, id, guarantorDeclined },
+      }: {
+        rowData: BookingViewProps;
+      }) =>
         status &&
         id !== undefined && (
           <BookingStatusButton
             bookingId={id}
             status={status}
             adminView={adminView}
+            locked={guarantorDeclined}
           />
         ),
       [adminView],
     );
-  
+
   const selectedIdsRef = useRef(selectedBookingIds);
 
   useEffect(() => {
@@ -103,7 +108,7 @@ function BookingBaseTable({
             <Checkbox
               checked={isChecked}
               onChange={() => {
-                const currentSet = selectedIdsRef.current; 
+                const currentSet = selectedIdsRef.current;
                 const newSelected = new Set(currentSet);
                 if (currentSet.has(id)) {
                   newSelected.delete(id);

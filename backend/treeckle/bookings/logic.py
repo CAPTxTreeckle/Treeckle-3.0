@@ -96,6 +96,7 @@ def booking_to_json(
         TITLE: booking.title,
         BOOKER: user_to_json(booking.booker),
         "guarantor": booking.guarantor and user_to_json(booking.guarantor),
+        "guarantor_declined": booking.guarantor_declined,
         VENUE: venue_to_json(booking.venue, full_details=False),
         START_DATE_TIME: parse_datetime_to_ms_timestamp(booking.start_date_time),
         END_DATE_TIME: parse_datetime_to_ms_timestamp(booking.end_date_time),
@@ -418,6 +419,10 @@ def create_bookings(
     return new_bookings
 
 
+def needs_guarantee(booking: Booking) -> bool:
+    return booking.guarantor_id is not None and not booking.guaranteed
+
+
 @transaction.atomic
 def update_booking_status(
     booking: Booking, action: BookingStatusAction, user: User
@@ -450,15 +455,30 @@ def update_booking_status(
             code="no_update_booking_permission",
         )
 
+    if booking.guarantor_declined and action in (
+        BookingStatusAction.APPROVE,
+        BookingStatusAction.REJECT,
+        BookingStatusAction.REVOKE,
+    ):
+        raise BadRequest(
+            detail="The guarantor declined this booking, so it can't be changed.",
+            code="guarantor_declined",
+        )
+
     if action in (BookingStatusAction.GUARANTEE, BookingStatusAction.DECLINE):
         if current_booking_status != BookingStatus.AWAITING_GUARANTEE:
             raise BadRequest(
                 detail="This booking is no longer awaiting a guarantee.",
                 code="booking_not_awaiting_guarantee",
             )
-    elif current_booking_status == BookingStatus.AWAITING_GUARANTEE and action in (
-        BookingStatusAction.APPROVE,
-        BookingStatusAction.REVOKE,
+    elif (
+        current_booking_status == BookingStatus.AWAITING_GUARANTEE
+        and action in (BookingStatusAction.APPROVE, BookingStatusAction.REVOKE)
+    ) or (
+        ## rejecting before the guarantor acted must not let an admin skip them
+        action == BookingStatusAction.APPROVE
+        and current_booking_status == BookingStatus.REJECTED
+        and needs_guarantee(booking)
     ):
         raise BadRequest(
             detail="This booking has not been guaranteed yet.",
@@ -467,8 +487,10 @@ def update_booking_status(
 
     if action == BookingStatusAction.GUARANTEE:
         booking.status = BookingStatus.PENDING
+        booking.guaranteed = True
     elif action == BookingStatusAction.DECLINE:
         booking.status = BookingStatus.REJECTED
+        booking.guarantor_declined = True
     elif action == BookingStatusAction.CANCEL:
         booking.status = BookingStatus.CANCELLED
     elif (
@@ -480,7 +502,12 @@ def update_booking_status(
         action == BookingStatusAction.REVOKE
         and current_booking_status != BookingStatus.PENDING
     ):
-        booking.status = BookingStatus.PENDING
+        ## back to where it was before it was rejected
+        booking.status = (
+            BookingStatus.AWAITING_GUARANTEE
+            if needs_guarantee(booking)
+            else BookingStatus.PENDING
+        )
 
     elif (
         action == BookingStatusAction.REJECT
@@ -493,7 +520,10 @@ def update_booking_status(
             code="same_status_booking_update",
         )
 
-    if booking.status == BookingStatus.PENDING and (
+    ## leaving REJECTED/APPROVED for a waiting status must not land on a slot
+    ## someone else already holds; that's how an unguaranteed request could
+    ## otherwise reappear for its guarantor on a taken slot
+    if booking.status in (BookingStatus.PENDING, BookingStatus.AWAITING_GUARANTEE) and (
         get_bookings(
             venue=booking.venue,
             status=BookingStatus.APPROVED,
@@ -509,14 +539,18 @@ def update_booking_status(
                 "This time slot has already been approved for another booking, "
                 "so this request can't go ahead. You can decline it."
                 if action == BookingStatusAction.GUARANTEE
-                else "Cannot return booking to pending because it clashes with an approved booking."
+                else (
+                    "Cannot return booking to its guarantor because the slot has already been approved for another booking."
+                    if booking.status == BookingStatus.AWAITING_GUARANTEE
+                    else "Cannot return booking to pending because it clashes with an approved booking."
+                )
             ),
             code="clashing_active_bookings",
         )
 
     ## immediately update if new status is not APPROVED
     if booking.status != BookingStatus.APPROVED:
-        booking.save(update_fields=["status"])
+        booking.save(update_fields=["status", "guaranteed", "guarantor_declined"])
 
         return [booking], {booking.id: current_booking_status}
 
@@ -533,11 +567,28 @@ def update_booking_status(
             code="clashing_approved_bookings",
         )
 
-    ## Clashing pending bookings stay pending: an admin must reject them
-    ## manually, so approving one booking never rejects others automatically.
+    ## Clashing pending bookings stay pending for an admin to decide, but
+    ## clashing ones still awaiting a guarantee can no longer go ahead, so
+    ## they are rejected now rather than left for the guarantor to hit.
     booking.save(update_fields=["status"])
 
-    return [booking], {booking.id: current_booking_status}
+    auto_rejected = list(
+        get_bookings(status=BookingStatus.AWAITING_GUARANTEE, venue=booking.venue)
+        .exclude(end_date_time__lte=booking.start_date_time)
+        .exclude(start_date_time__gte=booking.end_date_time)
+        .select_for_update()
+    )
+    for clashing_booking in auto_rejected:
+        clashing_booking.status = BookingStatus.REJECTED
+    Booking.objects.bulk_update(auto_rejected, ["status"])
+
+    return [booking, *auto_rejected], {
+        booking.id: current_booking_status,
+        **{
+            clashing_booking.id: BookingStatus.AWAITING_GUARANTEE
+            for clashing_booking in auto_rejected
+        },
+    }
 
 
 @transaction.atomic

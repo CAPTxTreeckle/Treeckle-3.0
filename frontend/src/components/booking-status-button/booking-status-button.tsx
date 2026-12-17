@@ -19,6 +19,10 @@ type Props = {
   bookingId: number;
   status: BookingStatus;
   adminView?: boolean;
+  // the guarantor's list: just the status, nothing to change
+  guarantorView?: boolean;
+  // e.g. declined by the guarantor: admins can't change it either
+  locked?: boolean;
   // shown in the user's cancel confirmation, e.g. "MPSH · 19/11/2026 7.00 PM - 10.30 PM"
   details?: string;
 };
@@ -27,6 +31,8 @@ function BookingStatusButton({
   bookingId,
   status,
   adminView,
+  guarantorView,
+  locked,
   details,
 }: Props) {
   const { updateBookingStatus, loading } = useUpdateBookingStatus();
@@ -109,6 +115,10 @@ function BookingStatusButton({
       />
     );
 
+    if (guarantorView || (adminView && locked)) {
+      return [];
+    }
+
     if (!adminView) {
       return status === BookingStatus.Cancelled ||
         status === BookingStatus.Rejected
@@ -129,9 +139,17 @@ function BookingStatusButton({
       default:
         return [];
     }
-  }, [bookingId, status, adminView, updateBookingStatus, dispatch]);
+  }, [
+    bookingId,
+    status,
+    adminView,
+    guarantorView,
+    locked,
+    updateBookingStatus,
+    dispatch,
+  ]);
 
-  if (!adminView) {
+  if (!adminView && !guarantorView) {
     return (
       // stop clicks (incl. inside the portalled popup) from toggling the row's details
       <div className={styles.userView} onClick={(e) => e.stopPropagation()}>
@@ -198,7 +216,7 @@ function BookingStatusButton({
     );
   }
 
-  return (
+  const statusButton = (
     <Popup
       trigger={
         <Button
@@ -207,10 +225,7 @@ function BookingStatusButton({
           compact
           color={BOOKING_STATUS_DETAILS.get(status)?.color}
           content={capitalCase(status)}
-          disabled={
-            status === BookingStatus.Cancelled ||
-            (!adminView && status === BookingStatus.Rejected)
-          }
+          disabled={actionButtons.length === 0}
           loading={loading}
         />
       }
@@ -233,6 +248,16 @@ function BookingStatusButton({
       hideOnScroll
       disabled={loading}
     />
+  );
+
+  // a declined booking looks like any rejection; say why it can't be changed
+  return adminView && locked ? (
+    <div>
+      {statusButton}
+      <div className={styles.lockedNote}>guarantor declined</div>
+    </div>
+  ) : (
+    statusButton
   );
 }
 
