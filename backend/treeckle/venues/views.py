@@ -10,6 +10,8 @@ from treeckle.common.constants import (
     SHORT_NOTICE_DAYS,
     SHORT_NOTICE_TITLE,
     SHORT_NOTICE_MESSAGE,
+    GUARANTOR_REQUIRED,
+    GUARANTOR_MESSAGE,
 )
 from treeckle.common.exceptions import Conflict
 from users.permission_middlewares import check_access
@@ -37,18 +39,20 @@ from .logic import (
 
 # Create your views here.
 
-SHORT_NOTICE_FIELDS = (
+VENUE_SETTINGS_FIELDS = (
     SHORT_NOTICE_ENABLED,
     SHORT_NOTICE_DAYS,
     SHORT_NOTICE_TITLE,
     SHORT_NOTICE_MESSAGE,
+    GUARANTOR_REQUIRED,
+    GUARANTOR_MESSAGE,
 )
 
 
-def get_short_notice_settings(validated_data: dict) -> dict:
+def get_venue_settings(validated_data: dict) -> dict:
     return {
         field: validated_data[field]
-        for field in SHORT_NOTICE_FIELDS
+        for field in VENUE_SETTINGS_FIELDS
         if field in validated_data
     }
 
@@ -428,7 +432,7 @@ class VenuesView(APIView):
                 ic_contact_number=validated_data.get("ic_contact_number", ""),
                 ic_telegram_handle=validated_data.get("ic_telegram_handle", ""),
                 form_field_data=validated_data.get("form_field_data", []),
-                short_notice_settings=get_short_notice_settings(validated_data),
+                short_notice_settings=get_venue_settings(validated_data),
             )
         except IntegrityError:
             raise Conflict(detail="Venue already exists.", code="venue_exists")
@@ -624,7 +628,7 @@ class SingleVenueView(APIView):
                 ic_contact_number=validated_data.get("ic_contact_number", ""),
                 ic_telegram_handle=validated_data.get("ic_telegram_handle", ""),
                 form_field_data=validated_data.get("form_field_data", []),
-                short_notice_settings=get_short_notice_settings(validated_data),
+                short_notice_settings=get_venue_settings(validated_data),
             )
 
         except IntegrityError:

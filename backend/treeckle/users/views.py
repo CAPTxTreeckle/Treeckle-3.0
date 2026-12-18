@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -273,6 +274,41 @@ class UsersView(APIView):
             user_to_json(user=user, requester=requester)
             for user in same_organization_users
         ]
+
+        return Response(data, status=status.HTTP_200_OK)
+
+
+MIN_USER_SEARCH_LENGTH = 2
+MAX_USER_SEARCH_RESULTS = 5
+
+
+@extend_schema_view(
+    get=extend_schema(
+        summary="Search Users",
+        description="Suggest up to 5 other users in the requester's organization whose name or email contains the query (min 2 characters). Used for picking a booking guarantor.",
+        tags=["Users"],
+        parameters=[
+            OpenApiParameter(name="q", type=str, location=OpenApiParameter.QUERY)
+        ],
+    )
+)
+class UserSearchView(APIView):
+    @check_access(Role.RESIDENT, Role.ORGANIZER, Role.ADMIN)
+    def get(self, request, requester: User):
+        query = request.query_params.get("q", "").strip()
+
+        if len(query) < MIN_USER_SEARCH_LENGTH:
+            return Response([], status=status.HTTP_200_OK)
+
+        users = (
+            get_users(organization=requester.organization)
+            .exclude(id=requester.id)
+            .filter(Q(name__icontains=query) | Q(email__icontains=query))
+            .order_by("name")[:MAX_USER_SEARCH_RESULTS]
+        )
+
+        ## only name and email: this is open to residents, not just admins
+        data = [{"name": user.name, "email": user.email} for user in users]
 
         return Response(data, status=status.HTTP_200_OK)
 

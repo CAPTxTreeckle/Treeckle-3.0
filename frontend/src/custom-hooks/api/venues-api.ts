@@ -30,6 +30,9 @@ export const DEFAULT_SHORT_NOTICE_WARNING: ShortNoticeWarningProps = {
     "Some of your selected time slots are coming up soon, so your booking may not be approved in time.\n\nNext time, please book further in advance.",
 };
 
+export const DEFAULT_GUARANTOR_MESSAGE =
+  "Someone in your organization who vouches for this booking. They must log in and guarantee it before admins can review it.";
+
 function parseVenueFormProps(venueFormProps: VenueFormProps): VenuePostData {
   const {
     name,
@@ -44,6 +47,8 @@ function parseVenueFormProps(venueFormProps: VenueFormProps): VenuePostData {
     shortNoticeDays,
     shortNoticeTitle,
     shortNoticeMessage,
+    guarantorRequired,
+    guarantorMessage,
   } = venueFormProps;
   const data: VenuePostData = {
     name,
@@ -58,6 +63,8 @@ function parseVenueFormProps(venueFormProps: VenueFormProps): VenuePostData {
     shortNoticeDays,
     shortNoticeTitle,
     shortNoticeMessage,
+    guarantorRequired,
+    guarantorMessage,
   };
 
   return data;
@@ -81,6 +88,8 @@ function parseVenueData(venueData: VenueData): VenueViewProps {
     shortNoticeDays = DEFAULT_SHORT_NOTICE_WARNING.shortNoticeDays,
     shortNoticeTitle = DEFAULT_SHORT_NOTICE_WARNING.shortNoticeTitle,
     shortNoticeMessage = DEFAULT_SHORT_NOTICE_WARNING.shortNoticeMessage,
+    guarantorRequired = false,
+    guarantorMessage = DEFAULT_GUARANTOR_MESSAGE,
   } = venueData;
 
   const venueViewProps: VenueViewProps = {
@@ -101,6 +110,8 @@ function parseVenueData(venueData: VenueData): VenueViewProps {
       shortNoticeDays,
       shortNoticeTitle,
       shortNoticeMessage,
+      guarantorRequired,
+      guarantorMessage,
     },
   };
 

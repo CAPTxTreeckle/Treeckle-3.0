@@ -46,7 +46,10 @@ def check_requester_is_booker_or_admin(view_method):
         try:
             is_admin = requester.role == Role.ADMIN
             is_booker = requester == booking.booker
-            has_view_booking_permission = is_admin or is_booker
+            is_guarantor = (
+                booking.guarantor_id is not None and requester == booking.guarantor
+            )
+            has_view_booking_permission = is_admin or is_booker or is_guarantor
 
             if not has_view_booking_permission:
                 raise PermissionDenied(

@@ -1,0 +1,105 @@
+.sectionHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(34, 36, 38, 0.1);
+}
+
+// a switched-off section has only its header: no divider below it
+.sectionHeader:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.icon {
+  flex: none;
+  color: rgba(0, 0, 0, 0.6);
+  margin-top: 0.1rem !important;
+}
+
+.titleBlock {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  margin: 0 0 0.2rem !important;
+  // the page's default text is white, which vanishes on the white card
+  color: rgba(0, 0, 0, 0.87);
+}
+
+.description {
+  margin: 0;
+  color: rgba(0, 0, 0, 0.6);
+}
+
+.toggle {
+  flex: none;
+  margin-left: auto;
+
+  :global(.field) {
+    margin: 0 !important;
+  }
+}
+
+// side navigation: two tabs of cards
+.navLayout {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.nav {
+  flex: none;
+  position: sticky;
+  top: 1rem;
+  margin: 0 !important;
+}
+
+.navContent {
+  flex: 1;
+  min-width: 0;
+  // each card sits in its own wrapper, so space them here; hidden ones add no gap
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+
+  // the gap already spaces the save bar; drop Semantic's own margin on it
+  > :global(.ui.segment) {
+    margin: 0;
+  }
+}
+
+// phones: tabs go in a row above the cards
+@media (max-width: 767px) {
+  .navLayout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nav {
+    position: static;
+    // beat Semantic UI's block layout for vertical menus
+    display: flex !important;
+    flex-direction: row !important;
+    width: 100% !important;
+
+    :global(.item) {
+      flex: 1 1 0 !important;
+      text-align: center;
+    }
+  }
+
+  // the toggle drops below the title instead of squeezing it
+  .sectionHeader {
+    flex-wrap: wrap;
+  }
+
+  .toggle {
+    width: 100%;
+    margin-left: 0;
+  }
+}

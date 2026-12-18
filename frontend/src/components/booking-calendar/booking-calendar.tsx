@@ -47,8 +47,11 @@ const eventPropGetter: EventPropGetter<CalendarBooking> = ({ status }) => ({
   className: clsx({
     [styles.new]: !status,
     [styles.approved]: status === BookingStatus.Approved,
-    [styles.pending]: status === BookingStatus.Pending,
-    [styles.rejected]: status === BookingStatus.Rejected,
+    [styles.pending]:
+      status === BookingStatus.Pending ||
+      status === BookingStatus.AwaitingGuarantee,
+    [styles.rejected]:
+      status === BookingStatus.Rejected || status === BookingStatus.Declined,
     [styles.cancelled]: status === BookingStatus.Cancelled,
   }),
 });

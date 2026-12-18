@@ -2,16 +2,28 @@ import { yupResolver } from "@hookform/resolvers/yup";
 import { useEffect, useMemo, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { useModal } from "react-modal-hook";
-import { Button, ButtonProps, Form, Header, Segment } from "semantic-ui-react";
+import { ReactNode } from "react";
+import {
+  Button,
+  ButtonProps,
+  Form,
+  Icon,
+  Menu,
+  Segment,
+  SemanticICONS,
+} from "semantic-ui-react";
 import * as yup from "yup";
 
 import {
   BOOKING_FORM_FIELDS,
   CAPACITY,
   CATEGORY,
+  FORM_FIELD_DATA,
   IC_CONTACT_NUMBER,
   IC_EMAIL,
   IC_NAME,
+  GUARANTOR_MESSAGE,
+  GUARANTOR_REQUIRED,
   IC_TELEGRAM_HANDLE,
   LABEL,
   NAME,
@@ -26,6 +38,7 @@ import {
   TYPE,
 } from "../../constants";
 import {
+  DEFAULT_GUARANTOR_MESSAGE,
   DEFAULT_SHORT_NOTICE_WARNING,
   useGetVenueCategories,
 } from "../../custom-hooks/api/venues-api";
@@ -38,6 +51,7 @@ import HorizontalLayoutContainer from "../horizontal-layout-container";
 import RadioFormField from "../radio-form-field";
 import TextAreaFormField from "../text-area-form-field";
 import VenueDetailsCustomFormFieldsSection from "../venue-details-custom-form-fields-section";
+import styles from "./venue-details-form.module.scss";
 
 // matches the max_length of Venue.short_notice_title in the backend
 const SHORT_NOTICE_TITLE_MAX_LENGTH = 255;
@@ -100,6 +114,8 @@ const SCHEMA = yup.object().shape({
     )
     .notRequired(),
   [SHORT_NOTICE_ENABLED]: yup.boolean().required(),
+  [GUARANTOR_REQUIRED]: yup.boolean().required(),
+  [GUARANTOR_MESSAGE]: yup.string().trim().notRequired(),
   // the short notice fields are hidden when the warning is disabled, so they are only validated when enabled
   [SHORT_NOTICE_DAYS]: yup
     .number()
@@ -184,8 +200,61 @@ const DEFAULT_VALUES: VenueFormProps = {
   [IC_CONTACT_NUMBER]: "",
   [IC_TELEGRAM_HANDLE]: "",
   [BOOKING_FORM_FIELDS]: [],
+  [GUARANTOR_REQUIRED]: false,
+  [GUARANTOR_MESSAGE]: DEFAULT_GUARANTOR_MESSAGE,
   ...DEFAULT_SHORT_NOTICE_WARNING,
 };
+
+type SectionKey = "details" | "shortNotice" | "guarantor" | "formFields";
+
+type TabKey = "venue" | "rules";
+
+// option B groups the four cards into two tabs
+const TABS: { key: TabKey; title: string; icon: SemanticICONS }[] = [
+  { key: "venue", title: "Venue and booking form", icon: "building outline" },
+  { key: "rules", title: "Booking rules", icon: "clipboard check" },
+];
+
+const TAB_OF: Record<SectionKey, TabKey> = {
+  details: "venue",
+  formFields: "venue",
+  shortNotice: "rules",
+  guarantor: "rules",
+};
+
+// which section holds a form field, to open it when that field fails validation
+function sectionOf(fieldName: string): SectionKey {
+  if (fieldName.startsWith("shortNotice")) return "shortNotice";
+  if (fieldName.startsWith("guarantor")) return "guarantor";
+  if (fieldName.startsWith(FORM_FIELD_DATA)) return "formFields";
+  return "details";
+}
+
+type SectionHeaderProps = {
+  icon: SemanticICONS;
+  title: string;
+  description: string;
+  // the section's on/off toggle, shown on the right
+  children?: ReactNode;
+};
+
+function SectionHeader({
+  icon,
+  title,
+  description,
+  children,
+}: SectionHeaderProps) {
+  return (
+    <div className={styles.sectionHeader}>
+      <Icon name={icon} size="large" className={styles.icon} />
+      <div className={styles.titleBlock}>
+        <h3 className={styles.title}>{title}</h3>
+        <p className={styles.description}>{description}</p>
+      </div>
+      {children && <div className={styles.toggle}>{children}</div>}
+    </div>
+  );
+}
 
 function VenueDetailsForm({
   defaultValues = DEFAULT_VALUES,
@@ -198,6 +267,7 @@ function VenueDetailsForm({
   });
   const { handleSubmit, watch } = methods;
   const isShortNoticeEnabled = watch(SHORT_NOTICE_ENABLED);
+  const isGuarantorRequired = watch(GUARANTOR_REQUIRED);
   const { venueCategories, loading, getVenueCategories } =
     useGetVenueCategories();
   const sortedVenueCategories = useMemo(
@@ -206,6 +276,13 @@ function VenueDetailsForm({
   );
 
   const [isSubmitting, setSubmitting] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabKey>("venue");
+  // every card stays mounted so the whole form is validated; only the active tab's cards show
+  const section = (key: SectionKey, node: ReactNode) => (
+    <div key={key} hidden={TAB_OF[key] !== activeTab}>
+      {node}
+    </div>
+  );
 
   useEffect(() => {
     getVenueCategories().catch((error) => console.error(error));
@@ -233,133 +310,182 @@ function VenueDetailsForm({
     setSubmitting(false);
   };
 
+  // one card per section, grouped into the two tabs
+  const sectionCards = (
+    <>
+      {section(
+        "details",
+        <Segment>
+          <SectionHeader
+            icon="building outline"
+            title="Venue details"
+            description="Name, category and who looks after the venue."
+          />
+          <Form.Group widths="equal">
+            <FormField required label="Venue Name" name={NAME} autoFocus />
+
+            <DropdownSelectorFormField
+              name={CATEGORY}
+              label="Category"
+              placeholder="Select/add a category"
+              required
+              search
+              allowAdditions
+              defaultOptions={sortedVenueCategories}
+              loading={loading}
+            />
+
+            <FormField
+              label="Recommended Capacity"
+              name={CAPACITY}
+              type="number"
+            />
+          </Form.Group>
+
+          <Form.Group widths="equal">
+            <FormField label="Venue IC Name" name={IC_NAME} />
+
+            <FormField label="Venue IC Email" name={IC_EMAIL} type="email" />
+
+            <FormField
+              label="Venue IC Contact Number"
+              name={IC_CONTACT_NUMBER}
+              type="tel"
+            />
+
+            <FormField
+              label="Venue IC Telegram Handle"
+              name={IC_TELEGRAM_HANDLE}
+              placeholder="@username"
+            />
+          </Form.Group>
+        </Segment>,
+      )}
+      {section(
+        "shortNotice",
+        <Segment>
+          <SectionHeader
+            icon="clock outline"
+            title="Short notice warning"
+            description="Users see this warning when they pick a time slot that is too close to today."
+          >
+            <RadioFormField
+              name={SHORT_NOTICE_ENABLED}
+              label="Show warning"
+              type="toggle"
+            />
+          </SectionHeader>
+          {isShortNoticeEnabled && (
+            <>
+              <Form.Group widths="equal">
+                <FormField
+                  required
+                  label="Warn when booking is within (days)"
+                  name={SHORT_NOTICE_DAYS}
+                  type="number"
+                />
+
+                <FormField
+                  required
+                  label="Warning Title"
+                  name={SHORT_NOTICE_TITLE}
+                />
+              </Form.Group>
+
+              <TextAreaFormField
+                required
+                label="Warning Message"
+                name={SHORT_NOTICE_MESSAGE}
+              />
+
+              <Button
+                type="button"
+                basic
+                icon="eye"
+                content="Preview as user"
+                onClick={showShortNoticePreview}
+              />
+            </>
+          )}
+        </Segment>,
+      )}
+      {section(
+        "guarantor",
+        <Segment>
+          <SectionHeader
+            icon="handshake outline"
+            title="Guarantor"
+            description="Bookers must name someone in the organization who logs in to guarantee the booking before admins can review it."
+          >
+            <RadioFormField
+              name={GUARANTOR_REQUIRED}
+              label="Require guarantor"
+              type="toggle"
+            />
+          </SectionHeader>
+          {isGuarantorRequired && (
+            <TextAreaFormField
+              label="Message shown to bookers"
+              name={GUARANTOR_MESSAGE}
+              placeholder="E.g. Please ask your block head or CCA president to guarantee this booking."
+            />
+          )}
+        </Segment>,
+      )}
+      {section(
+        "formFields",
+        <Segment>
+          <SectionHeader
+            icon="list alternate outline"
+            title="Custom booking form fields"
+            description="The questions bookers answer when they book this venue."
+          />
+          <VenueDetailsCustomFormFieldsSection />
+        </Segment>,
+      )}
+    </>
+  );
+
   return (
     <FormProvider {...methods}>
       <Form
+        // the browser can't point at a required field hidden in another section, so let the form's own validation do it
+        noValidate
         onSubmit={() => {
-          handleSubmit(_onSubmit)().catch((error) => console.error(error));
+          handleSubmit(_onSubmit, (errors) => {
+            const [firstError] = Object.keys(errors);
+            if (firstError) setActiveTab(TAB_OF[sectionOf(firstError)]);
+          })().catch((error) => console.error(error));
         }}
       >
-        <Segment.Group raised>
-          <Segment>
-            <Header as={Form.Field}>
-              Venue Details
-              <Header.Subheader>
-                Please fill in the details for the venue.
-              </Header.Subheader>
-            </Header>
-
-            <Form.Group widths="equal">
-              <FormField required label="Venue Name" name={NAME} autoFocus />
-
-              <DropdownSelectorFormField
-                name={CATEGORY}
-                label="Category"
-                placeholder="Select/add a category"
-                required
-                search
-                allowAdditions
-                defaultOptions={sortedVenueCategories}
-                loading={loading}
-              />
-
-              <FormField
-                label="Recommended Capacity"
-                name={CAPACITY}
-                type="number"
-              />
-            </Form.Group>
-
-            <Form.Group widths="equal">
-              <FormField label="Venue IC Name" name={IC_NAME} />
-
-              <FormField label="Venue IC Email" name={IC_EMAIL} type="email" />
-
-              <FormField
-                label="Venue IC Contact Number"
-                name={IC_CONTACT_NUMBER}
-                type="tel"
-              />
-
-              <FormField
-                label="Venue IC Telegram Handle"
-                name={IC_TELEGRAM_HANDLE}
-                placeholder="@username"
-              />
-            </Form.Group>
-          </Segment>
-
-          <Segment>
-            <Header as={Form.Field}>
-              Short Notice Warning
-              <Header.Subheader>
-                Users will see this warning when they select a time slot that is
-                too close to today.
-              </Header.Subheader>
-            </Header>
-
-            <RadioFormField
-              name={SHORT_NOTICE_ENABLED}
-              label="Show a warning for short notice bookings"
-              type="toggle"
-            />
-
-            {isShortNoticeEnabled && (
-              <>
-                <Form.Group widths="equal">
-                  <FormField
-                    required
-                    label="Warn when booking is within (days)"
-                    name={SHORT_NOTICE_DAYS}
-                    type="number"
-                  />
-
-                  <FormField
-                    required
-                    label="Warning Title"
-                    name={SHORT_NOTICE_TITLE}
-                  />
-                </Form.Group>
-
-                <TextAreaFormField
-                  required
-                  label="Warning Message"
-                  name={SHORT_NOTICE_MESSAGE}
+        <div className={styles.navLayout}>
+          <Menu vertical className={styles.nav}>
+            {TABS.map(({ key, title, icon }) => (
+              <Menu.Item
+                key={key}
+                active={key === activeTab}
+                onClick={() => setActiveTab(key)}
+              >
+                <Icon name={icon} />
+                {title}
+              </Menu.Item>
+            ))}
+          </Menu>
+          <div className={styles.navContent}>
+            {sectionCards}
+            {/* in the cards' column so its edges line up with theirs */}
+            <Segment secondary>
+              <HorizontalLayoutContainer justify="end">
+                <Form.Button
+                  {...submitButtonProps}
+                  type="submit"
+                  loading={isSubmitting}
+                  disabled={isSubmitting}
                 />
-
-                <Button
-                  type="button"
-                  basic
-                  icon="eye"
-                  content="Preview as user"
-                  onClick={showShortNoticePreview}
-                />
-              </>
-            )}
-          </Segment>
-
-          <Segment>
-            <Header as={Form.Field}>
-              Custom Booking Form Fields
-              <Header.Subheader>
-                Please set up the fields for the booking form.
-              </Header.Subheader>
-            </Header>
-
-            <VenueDetailsCustomFormFieldsSection />
-          </Segment>
-
-          <Segment>
-            <HorizontalLayoutContainer justify="end">
-              <Form.Button
-                {...submitButtonProps}
-                type="submit"
-                loading={isSubmitting}
-                disabled={isSubmitting}
-              />
-            </HorizontalLayoutContainer>
-          </Segment>
-        </Segment.Group>
+              </HorizontalLayoutContainer>
+            </Segment>
+          </div>
+        </div>
       </Form>
     </FormProvider>
   );

@@ -66,7 +66,7 @@ function BookingBaseTable({
   defaultActionColumnWidth = 100,
   selectedBookingIds = new Set(),
   onSelectionChange,
-  
+
   children,
   ...props
 }: Props) {
@@ -86,7 +86,7 @@ function BookingBaseTable({
         ),
       [adminView],
     );
-  
+
   const selectedIdsRef = useRef(selectedBookingIds);
 
   useEffect(() => {
@@ -103,7 +103,7 @@ function BookingBaseTable({
             <Checkbox
               checked={isChecked}
               onChange={() => {
-                const currentSet = selectedIdsRef.current; 
+                const currentSet = selectedIdsRef.current;
                 const newSelected = new Set(currentSet);
                 if (currentSet.has(id)) {
                   newSelected.delete(id);

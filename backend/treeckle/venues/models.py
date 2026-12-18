@@ -15,6 +15,10 @@ DEFAULT_SHORT_NOTICE_MESSAGE = (
     "may not be approved in time.\n\n"
     "Next time, please book further in advance."
 )
+DEFAULT_GUARANTOR_MESSAGE = (
+    "Someone in your organization who vouches for this booking. "
+    "They must log in and guarantee it before admins can review it."
+)
 
 
 # Create your models here.
@@ -63,6 +67,10 @@ class Venue(TimestampedModel):
         max_length=255, default=DEFAULT_SHORT_NOTICE_TITLE
     )
     short_notice_message = models.TextField(default=DEFAULT_SHORT_NOTICE_MESSAGE)
+    ## bookings need a guarantor's sign-off before admins review them
+    guarantor_required = models.BooleanField(default=False)
+    ## shown under the guarantor picker, e.g. who bookers should ask for this venue
+    guarantor_message = models.TextField(blank=True, default=DEFAULT_GUARANTOR_MESSAGE)
 
     class Meta:
         constraints = [

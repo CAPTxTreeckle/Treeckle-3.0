@@ -1,4 +1,4 @@
-import React, { Key, SyntheticEvent, useMemo } from "react";
+import React, { Key, ReactNode, SyntheticEvent, useMemo } from "react";
 import { useMediaQuery } from "react-responsive";
 import {
   Dropdown,
@@ -12,6 +12,8 @@ import styles from "./responsive-selector-menu.module.scss";
 export type ResponsiveSelectorMenuOption = {
   key?: Key;
   name: string;
+  // optional rich content for the desktop tab; the phone dropdown still shows name
+  label?: ReactNode;
 };
 
 type Props = {
@@ -33,11 +35,12 @@ function ResponsiveSelectorMenu({
 
   const _options = useMemo(
     () =>
-      options.map(({ key, name }, index) => ({
+      options.map(({ key, name, label }, index) => ({
         key: key ?? index,
         name,
         text: name,
         value: index,
+        ...(label !== undefined && { content: label }),
       })),
     [options],
   );

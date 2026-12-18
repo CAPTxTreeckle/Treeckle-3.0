@@ -19,6 +19,8 @@ type Props = {
   bookingId: number;
   status: BookingStatus;
   adminView?: boolean;
+  // the guarantor's list: just the status, nothing to change
+  guarantorView?: boolean;
   // shown in the user's cancel confirmation, e.g. "MPSH · 19/11/2026 7.00 PM - 10.30 PM"
   details?: string;
 };
@@ -27,6 +29,7 @@ function BookingStatusButton({
   bookingId,
   status,
   adminView,
+  guarantorView,
   details,
 }: Props) {
   const { updateBookingStatus, loading } = useUpdateBookingStatus();
@@ -109,14 +112,21 @@ function BookingStatusButton({
       />
     );
 
+    if (guarantorView) {
+      return [];
+    }
+
     if (!adminView) {
       return status === BookingStatus.Cancelled ||
-        status === BookingStatus.Rejected
+        status === BookingStatus.Rejected ||
+        status === BookingStatus.Declined
         ? []
         : [cancelButton];
     }
 
     switch (status) {
+      case BookingStatus.AwaitingGuarantee:
+        return [rejectButton];
       case BookingStatus.Pending:
         return [approveButton, rejectButton];
       case BookingStatus.Approved:
@@ -127,9 +137,16 @@ function BookingStatusButton({
       default:
         return [];
     }
-  }, [bookingId, status, adminView, updateBookingStatus, dispatch]);
+  }, [
+    bookingId,
+    status,
+    adminView,
+    guarantorView,
+    updateBookingStatus,
+    dispatch,
+  ]);
 
-  if (!adminView) {
+  if (!adminView && !guarantorView) {
     return (
       // stop clicks (incl. inside the portalled popup) from toggling the row's details
       <div className={styles.userView} onClick={(e) => e.stopPropagation()}>
@@ -205,10 +222,7 @@ function BookingStatusButton({
           compact
           color={BOOKING_STATUS_DETAILS.get(status)?.color}
           content={capitalCase(status)}
-          disabled={
-            status === BookingStatus.Cancelled ||
-            (!adminView && status === BookingStatus.Rejected)
-          }
+          disabled={actionButtons.length === 0}
           loading={loading}
         />
       }

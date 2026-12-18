@@ -39,7 +39,13 @@ const PERIOD_OPTIONS = [
 const STATUS_STACKS = [
   { key: "approvedCount", label: "Approved", color: "#21ba45" },
   { key: "pendingCount", label: "Pending", color: "#fbbd08" },
+  {
+    key: "awaitingGuaranteeCount",
+    label: "Awaiting guarantee",
+    color: "#b58105",
+  },
   { key: "rejectedCount", label: "Rejected", color: "#db2828" },
+  { key: "declinedCount", label: "Declined", color: "#a5673f" },
   { key: "cancelledCount", label: "Cancelled", color: "#767676" },
 ] as const;
 

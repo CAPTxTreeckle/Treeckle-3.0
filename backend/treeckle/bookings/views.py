@@ -11,8 +11,13 @@ from drf_spectacular.openapi import OpenApiResponse, OpenApiTypes
 
 from treeckle.common.exceptions import BadRequest
 from treeckle.common.parsers import parse_ms_timestamp_to_datetime
-from email_service.logic import send_created_booking_emails, send_updated_booking_emails
+from email_service.logic import (
+    send_created_booking_emails,
+    send_guarantor_request_email,
+    send_updated_booking_emails,
+)
 from users.permission_middlewares import check_access
+from users.logic import get_users
 from users.models import Role, User
 from venues.logic import get_venues
 from venues.models import Venue
@@ -210,7 +215,7 @@ class BookingAnalyticsView(APIView):
                 name="statuses",
                 type=OpenApiTypes.STR,
                 location=OpenApiParameter.QUERY,
-                description="Comma-separated list of booking statuses (PENDING,APPROVED,REJECTED,CANCELLED)",
+                description="Comma-separated list of booking statuses (AWAITING_GUARANTEE,PENDING,APPROVED,REJECTED,DECLINED,CANCELLED)",
                 required=False,
             ),
             OpenApiParameter(
@@ -288,6 +293,7 @@ class BookingsView(APIView):
         bookings = get_requested_bookings(
             organization=requester.organization,
             user_id=validated_data.get("user_id", None),
+            guarantor_id=validated_data.get("guarantor_id", None),
             venue_id=validated_data.get("venue_id", None),
             start_date_time=start_date_time,
             end_date_time=end_date_time,
@@ -299,9 +305,20 @@ class BookingsView(APIView):
 
         full_details = validated_data.get("full_details", False)
 
-        data = [
-            booking_to_json(booking, full_details=full_details) for booking in bookings
-        ]
+        data = []
+        for booking in bookings:
+            ## the list is org-wide; only admins and the people on a booking
+            ## may see its guarantor and form answers
+            involved = requester.role == Role.ADMIN or requester.id in (
+                booking.booker_id,
+                booking.guarantor_id,
+            )
+            booking_data = booking_to_json(
+                booking, full_details=full_details and involved
+            )
+            if not involved:
+                booking_data["guarantor"] = None
+            data.append(booking_data)
 
         return Response(data, status=status.HTTP_200_OK)
 
@@ -321,6 +338,33 @@ class BookingsView(APIView):
         except Venue.DoesNotExist:
             raise BadRequest(detail="Invalid venue", code="invalid_venue")
 
+        guarantor = None
+        if venue.guarantor_required:
+            guarantor_email = validated_data.get("guarantor_email", "")
+            ## e.g. the venue turned the setting on while this booking was a draft
+            if not guarantor_email:
+                raise BadRequest(
+                    detail="This venue now requires a guarantor. Please start the booking again.",
+                    code="missing_guarantor",
+                )
+
+            guarantor = get_users(
+                organization=requester.organization,
+                email__iexact=guarantor_email,
+            ).first()
+
+            if guarantor is None:
+                raise BadRequest(
+                    detail="No user with that guarantor email in your organization.",
+                    code="invalid_guarantor",
+                )
+
+            if guarantor == requester:
+                raise BadRequest(
+                    detail="You can't be your own guarantor.",
+                    code="self_guarantor",
+                )
+
         ## shape: [{start_date_time:, end_date_time:}]
         ## One-off slots plus repeated slots, each checked against its repeat rule.
         date_time_ranges = get_requested_date_time_ranges(validated_data)
@@ -339,9 +383,11 @@ class BookingsView(APIView):
             venue=venue,
             new_date_time_intervals=new_date_time_intervals,
             form_response_data=validated_data.get("form_response_data", []),
+            guarantor=guarantor,
         )
 
         send_created_booking_emails(bookings=new_bookings)
+        send_guarantor_request_email(bookings=new_bookings)
 
         data = [booking_to_json(booking) for booking in new_bookings]
 

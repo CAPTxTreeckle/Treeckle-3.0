@@ -4,6 +4,7 @@ import { Segment } from "semantic-ui-react";
 import styles from "./booking-user-table.module.scss";
 
 import {
+  BOOKER,
   CREATED_AT,
   CREATED_AT_STRING,
   DATE_FORMAT,
@@ -33,27 +34,55 @@ import {
   displayDateTime,
   displayTimeRange,
 } from "../../utils/transform-utils";
+import { BookingData } from "../../types/bookings";
 import BookingBaseTable, { BookingViewProps } from "../booking-base-table";
 import PlaceholderWrapper from "../placeholder-wrapper";
 import SearchBar from "../search-bar";
 
 const VENUE_NAME = `${VENUE}.${NAME}`;
+const BOOKER_NAME = `${BOOKER}.${NAME}`;
 
 const BOOKING_ADMIN_TABLE_STATE_OPTIONS: TableStateOptions = {
-  searchKeys: [ID, VENUE_NAME, EVENT_TIME_RANGE, CREATED_AT_STRING, STATUS],
+  searchKeys: [
+    ID,
+    TITLE,
+    VENUE_NAME,
+    BOOKER_NAME,
+    EVENT_TIME_RANGE,
+    CREATED_AT_STRING,
+    STATUS,
+  ],
 };
 
-function BookingUserTable() {
+type Props = {
+  // defaults to the current user's own bookings
+  bookings?: BookingData[];
+  emptyMessage?: string;
+  showBooker?: boolean;
+  statusCellRenderer?: React.ComponentProps<
+    typeof BookingBaseTable
+  >["statusCellRenderer"];
+  statusColumnTitle?: string;
+};
+
+function BookingUserTable({
+  bookings,
+  emptyMessage = "No booking requests found",
+  showBooker = false,
+  statusCellRenderer,
+  statusColumnTitle,
+}: Props) {
   const { id: userId } =
     useDeepEqualAppSelector(selectCurrentUserDisplayInfo) ?? {};
   const userBookings = useAppSelector((state) =>
     selectBookingsByUserId(state, userId ?? 0),
   );
   const loading = useAppSelector(selectBookingsLoadingState);
+  const shownBookings = bookings ?? userBookings;
 
   const bookingViewData: BookingViewProps[] = useMemo(
     () =>
-      userBookings.map((booking) => ({
+      shownBookings.map((booking) => ({
         ...booking,
         [START_TIME_MINS]: dateTimeToTimeMins(booking.startDateTime),
         [START_DATE_TIME_STRING]: displayDateTime(booking.startDateTime),
@@ -69,7 +98,7 @@ function BookingUserTable() {
         [CREATED_AT_STRING]: displayDateTime(booking.createdAt),
         children: [{ [ID]: `${booking.id}-details`, booking }],
       })),
-    [userBookings],
+    [shownBookings],
   );
 
   const { processedData, sortBy, setSortBy, onSearchValueChange } =
@@ -86,7 +115,7 @@ function BookingUserTable() {
         emptyRenderer={() => (
           <PlaceholderWrapper
             showDefaultMessage={!loading}
-            defaultMessage="No booking requests found"
+            defaultMessage={emptyMessage}
             placeholder
           />
         )}
@@ -103,6 +132,8 @@ function BookingUserTable() {
         setSortBy={setSortBy}
         defaultStatusColumnWidth={210}
         defaultActionColumnWidth={50}
+        statusCellRenderer={statusCellRenderer}
+        statusColumnTitle={statusColumnTitle}
       >
         <Column<BookingViewProps>
           key={TITLE}
@@ -111,8 +142,14 @@ function BookingUserTable() {
           width={330}
           resizable
           sortable
-          cellRenderer={({ cellData }) => (
-            <div className={styles.userTableCell}>{cellData}</div>
+          cellRenderer={({ cellData, rowData }) => (
+            <div className={styles.userTableCell}>
+              {cellData}
+              {/* the guarantor needs to see who is asking; expanded detail rows have no booker */}
+              {showBooker && rowData.booker && (
+                <div className={styles.bookedBy}>by {rowData.booker.name}</div>
+              )}
+            </div>
           )}
           headerRenderer={({ column }) => (
             <div className={styles.userTableHeader}>{column.title}</div>

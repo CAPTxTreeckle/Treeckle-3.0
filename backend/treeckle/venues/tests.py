@@ -2,7 +2,11 @@ from django.test import TestCase
 
 from organizations.models import Organization
 from .logic import create_venue, update_venue, venue_to_json
-from .models import DEFAULT_SHORT_NOTICE_DAYS, DEFAULT_SHORT_NOTICE_MESSAGE
+from .models import (
+    DEFAULT_GUARANTOR_MESSAGE,
+    DEFAULT_SHORT_NOTICE_DAYS,
+    DEFAULT_SHORT_NOTICE_MESSAGE,
+)
 from .serializers import VenueSerializer
 
 VENUE_DATA = {
@@ -42,6 +46,21 @@ class VenueShortNoticeTestCase(TestCase):
         self.assertTrue(data["short_notice_enabled"])
         self.assertEqual(data["short_notice_days"], DEFAULT_SHORT_NOTICE_DAYS)
         self.assertEqual(data["short_notice_message"], DEFAULT_SHORT_NOTICE_MESSAGE)
+        self.assertFalse(data["guarantor_required"])
+        self.assertEqual(data["guarantor_message"], DEFAULT_GUARANTOR_MESSAGE)
+
+    def test_custom_guarantor_message_is_saved(self):
+        venue = self.create_test_venue(
+            guarantor_required=True,
+            guarantor_message="Please ask your block head to guarantee.",
+        )
+
+        data = venue_to_json(venue, full_details=True)
+
+        self.assertTrue(data["guarantor_required"])
+        self.assertEqual(
+            data["guarantor_message"], "Please ask your block head to guarantee."
+        )
 
     def test_update_changes_only_given_settings(self):
         venue = self.create_test_venue(short_notice_days=14)

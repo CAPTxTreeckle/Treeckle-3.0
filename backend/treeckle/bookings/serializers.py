@@ -12,6 +12,7 @@ from .recurrence import (
 
 class GetBookingSerializer(serializers.Serializer):
     user_id = serializers.IntegerField(required=False)
+    guarantor_id = serializers.IntegerField(required=False)
     venue_id = serializers.IntegerField(required=False)
     venue_name = serializers.CharField(max_length=255, required=False)
     title = serializers.CharField(max_length=255, required=False)
@@ -131,6 +132,8 @@ class PostBookingSerializer(serializers.ModelSerializer):
     )
     # IANA time zone the repeats were chosen in, e.g. Asia/Singapore.
     time_zone = serializers.CharField(max_length=64, required=False)
+    ## required only when the venue requires a guarantor (checked in the view)
+    guarantor_email = serializers.EmailField(required=False, allow_blank=True)
 
     class Meta:
         model = Booking
@@ -141,6 +144,7 @@ class PostBookingSerializer(serializers.ModelSerializer):
             "repeats",
             "time_zone",
             "form_response_data",
+            "guarantor_email",
         ]
 
 

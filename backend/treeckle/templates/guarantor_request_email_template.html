@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+  Dear {{ name }},<br />
+  <br />
+  {{ booker_name }} ({{ booker_email }}) has named you as the guarantor for a
+  booking request. The booking will only be sent to the admins for approval
+  after you guarantee it.<br />
+  <br />
+  Please log in at {{ site_url }}/dashboard and open the
+  <b>Guarantor Requests</b> tab to guarantee or decline it.<br />
+  <br />
+  <br />
+  Booker: {{ booker_name }} ({{ booker_email }})<br />
+  <br />
+  Organization: {{ organization }}<br />
+  <br />
+  Venue: {{ venue }}<br />
+  <br />
+  Created at: {{ created_at }}<br />
+  <br />
+  Booking title: {{ booking_title }}<br />
+  <br />
+  Time slot(s):<br />
+  {% for time_slot in time_slots %} {{ forloop.counter }}. {{ time_slot }}<br />
+  {% endfor %}<br />
+  <br />
+  If you do not know about this booking, you can simply decline it.<br />
+  <br />
+  <br />
+  Yours Sincerely,<br />
+  Treeckle Team
+</html>

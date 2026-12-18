@@ -24,6 +24,7 @@ import { BookingFormFieldProps, VenueData } from "./venues";
 
 export type BookingGetQueryParams = {
   [USER_ID]?: number | string | null;
+  guarantorId?: number | string | null;
   [VENUE_ID]?: number | string | null;
   venueName?: string | null;
   title?: string | null;
@@ -61,9 +62,11 @@ export type BookingAnalyticsQueryParams = {
 export type VenueBookingAnalytics = {
   venueId: number;
   venueName: string;
+  awaitingGuaranteeCount: number;
   approvedCount: number;
   pendingCount: number;
   rejectedCount: number;
+  declinedCount: number;
   cancelledCount: number;
 };
 
@@ -92,6 +95,7 @@ export type BookingPostData = {
   // IANA time zone the repeats were chosen in, e.g. Asia/Singapore.
   timeZone?: string;
   [FORM_RESPONSE_DATA]: BookingFormResponse[];
+  guarantorEmail: string;
 };
 
 export type RepeatPostData = DateTimeRange & {
@@ -109,6 +113,7 @@ export type DateTimeRange = {
 export type BookingData = BaseData & {
   [TITLE]: string;
   [BOOKER]: UserData;
+  guarantor?: UserData | null;
   [VENUE]: VenueData;
   [START_DATE_TIME]: number;
   [END_DATE_TIME]: number;
@@ -139,12 +144,17 @@ export enum BookingStatusAction {
   Approve = "APPROVE",
   Reject = "REJECT",
   Cancel = "CANCEL",
+  Guarantee = "GUARANTEE",
+  Decline = "DECLINE",
 }
 
 export enum BookingStatus {
+  AwaitingGuarantee = "AWAITING_GUARANTEE",
   Pending = "PENDING",
   Approved = "APPROVED",
   Rejected = "REJECTED",
+  // the guarantor said no: final, admins can't change it
+  Declined = "DECLINED",
   Cancelled = "CANCELLED",
 }
 
@@ -159,6 +169,8 @@ export const BOOKING_STATUS_DETAILS = new Map<
     },
   ],
   [BookingStatus.Cancelled, { color: "grey" }],
+  [BookingStatus.Declined, { color: "brown" }],
+  [BookingStatus.AwaitingGuarantee, { color: "yellow" }],
   [BookingStatus.Pending, { color: "orange" }],
   [
     BookingStatus.Rejected,

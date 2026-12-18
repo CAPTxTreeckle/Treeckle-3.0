@@ -1,8 +1,9 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, Icon, Popup } from "semantic-ui-react";
+import { Button, Icon, Label, Popup } from "semantic-ui-react";
 import { useMediaQuery } from "react-responsive";
 
+import BookingGuaranteeSection from "../../components/booking-guarantee-section";
 import BookingUserCalendar from "../../components/booking-user-calendar";
 import BookingUserTable from "../../components/booking-user-table";
 import HorizontalLayoutContainer from "../../components/horizontal-layout-container";
@@ -21,17 +22,7 @@ import {
 } from "../../redux/slices/bookings-slice";
 import { selectCurrentUserDisplayInfo } from "../../redux/slices/current-user-slice";
 import { BOOKINGS_CREATION_PATH } from "../../routes/paths";
-
-const OPTIONS: TabOption[] = [
-  {
-    name: "Table",
-    pane: <BookingUserTable />,
-  },
-  {
-    name: "Calendar",
-    pane: <BookingUserCalendar />,
-  },
-];
+import { BookingData, BookingStatus } from "../../types/bookings";
 
 function BookingsPage() {
   const { name } = useAppSelector(selectCurrentUserDisplayInfo) ?? {};
@@ -39,6 +30,8 @@ function BookingsPage() {
   const isTabletOrLarger = useMediaQuery({ query: "(min-width: 768px)" });
 
   const { getBookings: _getBookings } = useGetBookings();
+  const { getBookings: getGuaranteeBookings } = useGetBookings();
+  const [guaranteeBookings, setGuaranteeBookings] = useState<BookingData[]>([]);
   const loading = useAppSelector(selectBookingsLoadingState);
   const { id: userId } =
     useDeepEqualAppSelector(selectCurrentUserDisplayInfo) ?? {};
@@ -50,11 +43,74 @@ function BookingsPage() {
   const getBookings = useCallback(
     async (bookingsAction: typeof setBookingsAction) => {
       dispatch(bookingsAction({ loading: true }));
-      const bookings = await _getBookings({ queryParams: { userId } });
+      const [bookings, toGuarantee] = await Promise.all([
+        _getBookings({ queryParams: { userId } }),
+        getGuaranteeBookings({
+          queryParams: {
+            // every status, so handled and past requests stay listed
+            guarantorId: userId,
+            // details rows open without a second request
+            fullDetails: true,
+          },
+        }),
+      ]);
       dispatch(bookingsAction({ bookings, loading: false }));
+      setGuaranteeBookings(toGuarantee);
     },
-    [_getBookings, dispatch, userId],
+    [_getBookings, getGuaranteeBookings, dispatch, userId],
   );
+
+  const tabOptions: TabOption[] = useMemo(() => {
+    const awaitingCount = guaranteeBookings.filter(
+      (booking) => booking.status === BookingStatus.AwaitingGuarantee,
+    ).length;
+
+    return [
+      {
+        name: "Table",
+        pane: <BookingUserTable />,
+      },
+      {
+        key: "guarantee",
+        name: awaitingCount
+          ? `Guarantor requests (${awaitingCount})`
+          : "Guarantor requests",
+        label: (
+          <>
+            Guarantor Requests
+            {awaitingCount > 0 && (
+              <Label color="yellow" circular size="small">
+                {awaitingCount}
+              </Label>
+            )}
+          </>
+        ),
+        pane: (
+          <BookingGuaranteeSection
+            bookings={guaranteeBookings}
+            onHandled={(updatedBookings) =>
+              setGuaranteeBookings((current) =>
+                current.map(
+                  (booking) =>
+                    updatedBookings.find(({ id }) => id === booking.id) ??
+                    booking,
+                ),
+              )
+            }
+            onFailed={() => {
+              getBookings(updateBookingsAction).catch((error) =>
+                console.error(error),
+              );
+            }}
+          />
+        ),
+      },
+      {
+        name: "Calendar",
+        pane: <BookingUserCalendar />,
+      },
+    ];
+  }, [guaranteeBookings, getBookings]);
 
   useEffect(() => {
     getBookings(setBookingsAction).catch((error) => console.error(error));
@@ -106,7 +162,7 @@ function BookingsPage() {
 
       {isTabletOrLarger ? <div /> : <br />}
 
-      <Tab options={OPTIONS} showTitle={false} />
+      <Tab options={tabOptions} showTitle={false} />
     </>
   );
 }
