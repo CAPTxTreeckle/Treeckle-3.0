@@ -349,20 +349,22 @@ class BookingGuarantorTests(TestCase):
 
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(
-            sorted(b["id"] for b in response.json()), sorted([approved.id, clashing.id])
+            sorted(b["id"] for b in response.json()),
+            sorted([approved.id, clashing.id, clashing_pending.id]),
         )
         for booking, status in (
             (clashing, BookingStatus.REJECTED),
-            ## guaranteed clashes stay for the admin to decide
-            (clashing_pending, BookingStatus.PENDING),
+            ## guaranteed clashes can't be approved either, so they go too
+            (clashing_pending, BookingStatus.REJECTED),
             (later, BookingStatus.AWAITING_GUARANTEE),
         ):
             booking.refresh_from_db()
             self.assertEqual(booking.status, status)
-        ## the auto-rejected booker is told, guarantor copied, admins not
+        ## both rejected bookers are told; the never-guaranteed one only
+        ## copies its guarantor, the guaranteed one copies the admins too
         rejected_mail = [m for m in mail.outbox if "rejected" in m.subject]
-        self.assertEqual(len(rejected_mail), 1)
-        self.assertEqual(rejected_mail[0].cc, ["guarantor@example.com"])
+        self.assertEqual(len(rejected_mail), 2)
+        self.assertIn(["guarantor@example.com"], [m.cc for m in rejected_mail])
 
     def test_guarantor_told_why_when_slot_was_approved_for_another_booking(self):
         ## reachable when an unguaranteed request was revoked back to its
@@ -488,6 +490,9 @@ class BookingGuarantorTests(TestCase):
                 ["guarantor@example.com", "notify@example.com"],
             )
             self.assertIn(outcome, mail.outbox[0].subject)
+            ## each case uses the same slot; a leftover waiting booking would
+            ## be rejected by the next approval and send a second email
+            booking.delete()
 
     def test_guarantee_emails_booker_guarantor_and_admins(self):
         BookingNotificationSubscription.objects.create(
@@ -995,6 +1000,63 @@ class BookingCreationClashTests(TestCase):
             all(booking.status == BookingStatus.APPROVED for booking in updated)
         )
 
+    def test_bulk_approval_of_overlapping_bookings_is_refused(self):
+        first = self.existing(self.slots[0], BookingStatus.PENDING)
+        overlapping = self.existing(
+            DateTimeInterval(
+                self.slots[0].start + timedelta(minutes=30),
+                self.slots[0].end + timedelta(minutes=30),
+            ),
+            BookingStatus.PENDING,
+        )
+        overlapping.title = "Overlapping"
+        overlapping.save(update_fields=["title"])
+        separate = self.existing(self.slots[1], BookingStatus.PENDING)
+        self.user.role = Role.ADMIN
+        with self.assertRaises(BadRequest) as raised:
+            bulk_update_booking_status(
+                [first.pk, overlapping.pk, separate.pk],
+                BookingStatusAction.APPROVE,
+                self.user,
+            )
+        ## both overlapping bookings are named; the separate one is not
+        detail = str(raised.exception.detail)
+        self.assertIn('"Existing"', detail)
+        self.assertIn('"Overlapping"', detail)
+        self.assertEqual(detail.count(" at Hall,"), 2)
+        ## nothing in the batch changed
+        for booking in (first, overlapping, separate):
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, BookingStatus.PENDING)
+
+    def test_bulk_approval_allows_adjacent_bookings(self):
+        first = self.existing(self.slots[0], BookingStatus.PENDING)
+        adjacent = self.existing(
+            DateTimeInterval(self.slots[0].end, self.slots[0].end + timedelta(hours=1)),
+            BookingStatus.PENDING,
+        )
+        self.user.role = Role.ADMIN
+        updated, _ = bulk_update_booking_status(
+            [first.pk, adjacent.pk], BookingStatusAction.APPROVE, self.user
+        )
+        self.assertEqual(
+            {booking.status for booking in updated}, {BookingStatus.APPROVED}
+        )
+
+    def test_bulk_rejection_of_overlapping_bookings_still_works(self):
+        bookings = [
+            self.existing(self.slots[0], BookingStatus.PENDING) for _ in range(2)
+        ]
+        self.user.role = Role.ADMIN
+        updated, _ = bulk_update_booking_status(
+            [booking.pk for booking in bookings],
+            BookingStatusAction.REJECT,
+            self.user,
+        )
+        self.assertEqual(
+            {booking.status for booking in updated}, {BookingStatus.REJECTED}
+        )
+
     def test_returning_to_pending_rechecks_approved_occupancy(self):
         self.user.role = Role.ADMIN
         target = self.existing(self.slots[0], BookingStatus.REJECTED)
@@ -1025,7 +1087,7 @@ class BookingCreationClashTests(TestCase):
         target.refresh_from_db()
         self.assertEqual(target.status, BookingStatus.PENDING)
 
-    def test_approval_keeps_overlapping_pending_bookings_pending(self):
+    def test_approval_rejects_only_overlapping_pending_bookings(self):
         competing = [self.existing(slot, BookingStatus.PENDING) for slot in self.slots]
         winner = self.existing(self.slots[0], BookingStatus.PENDING)
         self.user.role = Role.ADMIN
@@ -1036,9 +1098,12 @@ class BookingCreationClashTests(TestCase):
         for booking in competing:
             booking.refresh_from_db()
         self.assertEqual(winner.status, BookingStatus.APPROVED)
-        for booking in competing:
-            self.assertEqual(booking.status, BookingStatus.PENDING)
-        self.assertEqual({booking.pk for booking in updated}, {winner.pk})
+        self.assertEqual(competing[0].status, BookingStatus.REJECTED)
+        self.assertEqual(competing[1].status, BookingStatus.PENDING)
+        self.assertEqual(competing[2].status, BookingStatus.PENDING)
+        self.assertEqual(
+            {booking.pk for booking in updated}, {winner.pk, competing[0].pk}
+        )
 
 
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locking")

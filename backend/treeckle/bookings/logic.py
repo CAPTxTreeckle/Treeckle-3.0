@@ -21,6 +21,7 @@ from treeckle.common.constants import (
     END_DATE_TIME,
     STATUS,
     FORM_RESPONSE_DATA,
+    DATE_TIME_FORMAT,
 )
 from treeckle.common.exceptions import BadRequest
 from treeckle.common.parsers import parse_datetime_to_ms_timestamp
@@ -566,28 +567,55 @@ def update_booking_status(
             code="clashing_approved_bookings",
         )
 
-    ## Clashing pending bookings stay pending for an admin to decide, but
-    ## clashing ones still awaiting a guarantee can no longer go ahead, so
-    ## they are rejected now rather than left for the guarantor to hit.
+    ## Clashing bookings still waiting, for an admin or a guarantor, can no
+    ## longer be approved, so they are rejected now rather than left waiting.
     booking.save(update_fields=["status"])
 
     auto_rejected = list(
-        get_bookings(status=BookingStatus.AWAITING_GUARANTEE, venue=booking.venue)
+        get_bookings(
+            status__in=[BookingStatus.PENDING, BookingStatus.AWAITING_GUARANTEE],
+            venue=booking.venue,
+        )
         .exclude(end_date_time__lte=booking.start_date_time)
         .exclude(start_date_time__gte=booking.end_date_time)
+        .exclude(id=booking.id)
         .select_for_update()
     )
+    id_to_previous_booking_status_mapping = {booking.id: current_booking_status}
     for clashing_booking in auto_rejected:
+        id_to_previous_booking_status_mapping[clashing_booking.id] = (
+            clashing_booking.status
+        )
         clashing_booking.status = BookingStatus.REJECTED
     Booking.objects.bulk_update(auto_rejected, ["status"])
 
-    return [booking, *auto_rejected], {
-        booking.id: current_booking_status,
-        **{
-            clashing_booking.id: BookingStatus.AWAITING_GUARANTEE
-            for clashing_booking in auto_rejected
-        },
-    }
+    return [booking, *auto_rejected], id_to_previous_booking_status_mapping
+
+
+def get_overlapping_bookings(bookings: Iterable[Booking]) -> list[Booking]:
+    """Bookings that overlap another booking in the list at the same venue."""
+    overlapping: dict[int, Booking] = {}
+    latest = {}  ## venue id -> booking with the latest end so far
+    for booking in sorted(
+        bookings, key=lambda booking: (booking.venue_id, booking.start_date_time)
+    ):
+        previous = latest.get(booking.venue_id)
+        if previous and booking.start_date_time < previous.end_date_time:
+            overlapping[previous.id] = previous
+            overlapping[booking.id] = booking
+        if not previous or booking.end_date_time > previous.end_date_time:
+            latest[booking.venue_id] = booking
+    return list(overlapping.values())
+
+
+def describe_booking(booking: Booking) -> str:
+    ## Singapore time, as in the booking emails
+    start = booking.start_date_time + timedelta(hours=8)
+    end = booking.end_date_time + timedelta(hours=8)
+    return (
+        f'"{booking.title}" by {booking.booker.name} at {booking.venue.name}, '
+        f"{start.strftime(DATE_TIME_FORMAT)} - {end.strftime(DATE_TIME_FORMAT)}"
+    )
 
 
 @transaction.atomic
@@ -604,6 +632,21 @@ def bulk_update_booking_status(
         .order_by("pk")
         .select_for_update()
     )
+
+    ## Approving one overlapping booking rejects the others, so the admin must
+    ## choose which one to approve rather than let the selection order decide.
+    if action == BookingStatusAction.APPROVE:
+        overlapping = get_overlapping_bookings(bookings_to_update)
+        if overlapping:
+            raise BadRequest(
+                detail=(
+                    "These selected bookings overlap, so only one of them can be "
+                    "approved. Approve the one you want on its own: "
+                    + "; ".join(describe_booking(booking) for booking in overlapping)
+                    + "."
+                ),
+                code="overlapping_bulk_approval",
+            )
 
     all_updated_bookings_dict = {}
     master_status_mapping = {}
