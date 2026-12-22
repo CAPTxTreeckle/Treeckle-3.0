@@ -20,12 +20,16 @@ import {
   GoogleLoginPostData,
   LoginDetails,
   PasswordLoginPostData,
+  InvitationAcceptancePostData,
+  InvitationDetails,
   PasswordResetPostData,
   TokenRefreshPostData,
 } from "../../types/auth";
 import {
   errorHandlerWrapper,
+  ApiResponseError,
   EXPIRED_SESSION_MSG,
+  getErrorMessage,
   isForbiddenOrNotAuthenticated,
 } from "../../utils/error-utils";
 
@@ -365,23 +369,71 @@ export function usePasswordLogin() {
     { manual: true },
   );
 
-  const passwordLogin = useMemo(
-    () =>
-      errorHandlerWrapper(
-        async (data: PasswordLoginPostData) => {
-          console.log("POST /gateway/login data:", data);
-
-          const { data: authData } = await login({ data });
-
-          console.log("POST /gateway/login success:", authData);
-
-          return authData;
-        },
-        { logMessageLabel: "POST /gateway/login error:" },
-      ),
-
+  const passwordLogin = useCallback(
+    async (data: PasswordLoginPostData) => {
+      try {
+        const response = await login({ data });
+        return response.data;
+      } catch (error) {
+        throw new ApiResponseError(
+          getErrorMessage(error) ?? "Unable to sign in.",
+          "error",
+        );
+      }
+    },
     [login],
   );
 
   return { loading, passwordLogin };
+}
+
+export function useAcceptInvitation(inviteId: string) {
+  const [{ loading }, apiCall] = useAxios<
+    AuthenticationData,
+    InvitationAcceptancePostData
+  >(
+    {
+      url: `/gateway/invitations/${inviteId}/accept`,
+      method: "post",
+    },
+    { manual: true },
+  );
+
+  const acceptInvitation = useCallback(
+    async (data: InvitationAcceptancePostData) => {
+      try {
+        const response = await apiCall({ data });
+        return response.data;
+      } catch (error) {
+        // The token is in the request body. Do not log the Axios error or args.
+        throw new ApiResponseError(
+          getErrorMessage(error) ?? "Unable to accept this invitation.",
+          "error",
+        );
+      }
+    },
+    [apiCall],
+  );
+
+  return { loading, acceptInvitation };
+}
+
+export function useInvitationDetails(inviteId: string) {
+  const [{ loading }, apiCall] = useAxios<InvitationDetails, { token: string }>(
+    {
+      url: `/gateway/invitations/${inviteId}/details`,
+      method: "post",
+    },
+    { manual: true },
+  );
+
+  const getInvitationDetails = useCallback(
+    async (token: string) => {
+      const response = await apiCall({ data: { token } });
+      return response.data;
+    },
+    [apiCall],
+  );
+
+  return { loading, getInvitationDetails };
 }

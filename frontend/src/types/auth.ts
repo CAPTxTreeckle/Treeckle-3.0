@@ -1,4 +1,4 @@
-import { ACCESS, EMAIL, NAME, REFRESH, TOKENS, USER } from "../constants";
+import { ACCESS, EMAIL, NAME, PASSWORD, REFRESH, TOKENS, USER } from "../constants";
 import {
   FacebookPayloadPostData,
   GooglePayloadPostData,
@@ -34,6 +34,20 @@ export type GoogleLoginPostData = GooglePayloadPostData;
 export type FacebookLoginPostData = FacebookPayloadPostData;
 
 export type PasswordLoginPostData = PasswordPayloadPostData & {
+  [EMAIL]: string;
+};
+
+export type InvitationAcceptancePostData = {
   [NAME]: string;
+  [PASSWORD]: string;
+  token: string;
+};
+
+export type InvitationLink = {
+  id: string;
+  token: string;
+};
+
+export type InvitationDetails = {
   [EMAIL]: string;
 };

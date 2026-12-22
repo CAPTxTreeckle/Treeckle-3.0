@@ -105,27 +105,30 @@ def get_valid_invitations(invitations: dict) -> Sequence[tuple[str, str]]:
     existing_user_emails = User.objects.values_list("email", flat=True)
     existing_user_invite_emails = UserInvite.objects.values_list("email", flat=True)
 
-    existing_emails_set = set(existing_user_emails) | set(existing_user_invite_emails)
+    existing_emails_set = {
+        email.lower()
+        for email in (*existing_user_emails, *existing_user_invite_emails)
+    }
 
-    valid_invitations = [
-        (invitation["email"].lower(), invitation["role"])
-        for invitation in invitations
-        if invitation["email"].lower() not in existing_emails_set
-    ]
+    valid_invitations = []
+    for invitation in invitations:
+        email = invitation["email"].lower()
+        if email in existing_emails_set:
+            continue
+        existing_emails_set.add(email)
+        valid_invitations.append((email, invitation["role"]))
 
     return valid_invitations
 
 
 def create_user_invites(
     valid_invitations: Iterable[tuple[str, str]], organization: Organization
-) -> Sequence[UserInvite]:
-    user_invites_to_be_created = (
-        UserInvite(organization=organization, email=email, role=role)
+) -> Sequence[tuple[UserInvite, str]]:
+    # A raw token is needed once for the email, so bulk_create cannot be used.
+    return [
+        UserInvite.create_with_token(organization=organization, email=email, role=role)
         for email, role in valid_invitations
-    )
-    new_user_invites = UserInvite.objects.bulk_create(user_invites_to_be_created)
-
-    return new_user_invites
+    ]
 
 
 FACEBOOK_APP_ID = os.getenv("FACEBOOK_APP_ID")

@@ -6,6 +6,8 @@ from .serializers import (
     GoogleLoginSerializer,
     FacebookLoginSerializer,
     PasswordLoginSerializer,
+    InvitationAcceptanceSerializer,
+    InvitationDetailsSerializer,
     AccessTokenRefreshSerializer,
     CheckAccountSerializer,
     PasswordResetSerializer,
@@ -134,7 +136,7 @@ class OpenIdLoginView(TokenViewBase):
 
 @extend_schema(
     summary="Password Login",
-    description="Authenticate user using name, email and password, return JWT access/refresh tokens with user data",
+    description="Authenticate an existing account using email and password.",
     tags=["Authentication"],
     responses={
         200: OpenApiResponse(
@@ -149,12 +151,11 @@ class PasswordLoginView(TokenViewBase):
     """
     Traditional email/password login endpoint.
 
-    Accepts name, email and password credentials and returns JWT tokens along with user data
-    for authenticated users.
+    Accepts email and password credentials for an existing account and returns
+    JWT tokens along with user data.
 
     Request body:
     {
-        "name": "User Name",
         "email": "user@example.com",
         "password": "user_password"
     }
@@ -170,6 +171,34 @@ class PasswordLoginView(TokenViewBase):
     """
 
     serializer_class = PasswordLoginSerializer
+
+
+@extend_schema(
+    summary="Accept invitation",
+    description="Create an account from a valid, unexpired one-time invitation token.",
+    tags=["Authentication"],
+)
+class InvitationAcceptanceView(TokenViewBase):
+    serializer_class = InvitationAcceptanceSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["invite_id"] = self.kwargs["invite_id"]
+        return context
+
+
+@extend_schema(
+    summary="View invitation details",
+    description="Return the invited email for a valid, unexpired one-time token.",
+    tags=["Authentication"],
+)
+class InvitationDetailsView(TokenViewBase):
+    serializer_class = InvitationDetailsSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["invite_id"] = self.kwargs["invite_id"]
+        return context
 
 
 @extend_schema(
@@ -216,7 +245,7 @@ class AccessTokenRefreshView(TokenViewBase):
     responses={
         200: OpenApiResponse(description="Account found - returns email and name"),
         400: OpenApiResponse(
-            description="Account not found (no user or user invite exists)"
+            description="Account not found"
         ),
     },
 )
@@ -224,8 +253,7 @@ class CheckAccountView(TokenViewBase):
     """
     Account verification endpoint.
 
-    Checks if an account exists for the provided email address. Returns basic information
-    if found in either the User or UserInvite models.
+    Checks if an account exists for the provided email address.
 
     Request body:
     {
@@ -238,10 +266,6 @@ class CheckAccountView(TokenViewBase):
         "name": "User Name"
     }
 
-    Response (if only user invite exists):
-    {
-        "email": "user@example.com"
-    }
     """
 
     serializer_class = CheckAccountSerializer

@@ -1,6 +1,8 @@
 import os
 import requests
 
+from django.db import transaction
+from django.utils.crypto import constant_time_compare
 from django.utils.timezone import now
 
 from rest_framework import serializers, exceptions
@@ -23,7 +25,7 @@ from treeckle.common.constants import (
 )
 from treeckle.common.exceptions import InternalServerError, BadRequest
 from users.models import User, UserInvite
-from users.logic import requester_to_json, get_users, get_user_invites
+from users.logic import requester_to_json, get_users
 from email_service.logic import send_password_reset_email
 from .logic import get_authenticated_data, reset_password
 
@@ -32,6 +34,7 @@ from .models import (
     GoogleAuthenticationData,
     FacebookAuthenticationData,
     OpenIdAuthenticationData,
+    PasswordAuthentication,
     PasswordAuthenticationData,
 )
 
@@ -234,18 +237,82 @@ class OpenIdLoginSerializer(BaseAuthenticationSerializer):
 class PasswordLoginSerializer(
     PasswordAuthenticationSerializer, BaseAuthenticationSerializer
 ):
-    name = serializers.CharField()
     email = serializers.EmailField()
 
     def validate(self, attrs):
-        name = attrs[NAME]
         email = attrs[EMAIL]
 
         auth_data = super().validate(attrs)
-        auth_data.name = name
         auth_data.email = email
 
         return self.authenticate(auth_data)
+
+
+def get_valid_invitation(invite_id: int, token: str, lock: bool = False) -> UserInvite:
+    invites = UserInvite.objects.select_related("organization")
+    if lock:
+        invites = invites.select_for_update()
+
+    try:
+        invite = invites.get(id=invite_id)
+    except UserInvite.DoesNotExist:
+        invite = None
+
+    if (
+        invite is None
+        or invite.is_expired()
+        or not constant_time_compare(UserInvite.hash_token(token), invite.token_hash)
+        or User.objects.filter(email__iexact=invite.email).exists()
+    ):
+        raise exceptions.AuthenticationFailed(
+            detail="Invitation is invalid or has expired.",
+            code="invalid_invitation",
+        )
+
+    return invite
+
+
+class InvitationDetailsSerializer(serializers.Serializer):
+    token = serializers.CharField(write_only=True, max_length=128)
+
+    def validate(self, attrs):
+        invite = get_valid_invitation(self.context["invite_id"], attrs["token"])
+        return {EMAIL: invite.email}
+
+
+class InvitationAcceptanceSerializer(PasswordAuthenticationSerializer):
+    """Create a password account only after verifying a one-time invite token."""
+
+    name = serializers.CharField()
+    token = serializers.CharField(write_only=True, max_length=128)
+
+    @transaction.atomic
+    def validate(self, attrs):
+        invite = get_valid_invitation(
+            self.context["invite_id"], attrs["token"], lock=True
+        )
+
+        auth_data = PasswordAuthenticationData(
+            name=attrs[NAME], email=invite.email, auth_id=attrs[PASSWORD]
+        )
+        user = User.objects.create(
+            organization=invite.organization,
+            name=auth_data.name,
+            email=invite.email,
+            role=invite.role,
+        )
+
+        # This performs the existing password-strength validation and hashes it.
+        password_authentication = PasswordAuthentication.create(
+            user=user, auth_data=auth_data, check_alt_methods=False
+        )
+        if password_authentication is None:
+            raise InternalServerError("Could not create password authentication.")
+
+        invite.delete()
+        user.last_login = now()
+        user.save(update_fields=["last_login"])
+        return get_authenticated_data(user=user)
 
 
 class AccessTokenRefreshSerializer(
@@ -287,12 +354,6 @@ class CheckAccountSerializer(BaseAuthenticationSerializer):
             user = get_users(email=email).get()
             return {EMAIL: user.email, NAME: user.name}
         except User.DoesNotExist:
-            pass
-
-        try:
-            user_invite = get_user_invites(email=email).get()
-            return {EMAIL: user_invite.email}
-        except UserInvite.DoesNotExist:
             pass
 
         self.raise_invalid_user()

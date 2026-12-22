@@ -126,14 +126,17 @@ class UserInvitesView(APIView):
         ## shape: [(email, role)]
         valid_invitations = get_valid_invitations(invitations)
 
-        new_user_invites = create_user_invites(
+        new_user_invites_with_tokens = create_user_invites(
             valid_invitations=valid_invitations,
             organization=requester.organization,
         )
 
-        send_user_invite_emails(user_invites=new_user_invites)
+        send_user_invite_emails(user_invites_with_tokens=new_user_invites_with_tokens)
 
-        data = [user_invite_to_json(user_invite) for user_invite in new_user_invites]
+        data = [
+            user_invite_to_json(user_invite)
+            for user_invite, _ in new_user_invites_with_tokens
+        ]
 
         return Response(data, status=status.HTTP_201_CREATED)
 
