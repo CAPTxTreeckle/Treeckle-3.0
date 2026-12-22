@@ -309,7 +309,8 @@ function BookingCreationTimeSlotSelector() {
               <Label as="span" color="green" content="Approved" /> bookings. You
               may request a time that overlaps a{" "}
               <Label as="span" color="orange" content="Pending" /> booking; an
-              admin will decide which request to approve.
+              admin will approve one request and the overlapping requests will
+              be rejected.
             </p>
           </Message.Content>
         </Message>

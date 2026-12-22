@@ -76,8 +76,16 @@ const BookingSelectionFooter = ({ selectedIds, processedData, onSelectionChange 
       dispatch(updateBookingsAction({ bookings: allUpdatedBookings }));
       dispatch(refreshPendingBookingCountThunk());
 
+      // approving can also reject overlapping bookings that were not selected
+      const selectedCount = allUpdatedBookings.filter(
+        (booking) => booking.id !== undefined && validBookingIds.includes(booking.id),
+      ).length;
+      const autoRejectedCount = allUpdatedBookings.length - selectedCount;
       toast.success(
-        `Successfully updated ${allUpdatedBookings.length} bookings.`
+        `Successfully updated ${selectedCount} bookings.` +
+          (autoRejectedCount > 0
+            ? ` ${autoRejectedCount} overlapping booking${autoRejectedCount === 1 ? " was" : "s were"} rejected.`
+            : ""),
       );
 
       onSelectionChange(new Set());
