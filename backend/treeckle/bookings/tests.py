@@ -307,7 +307,8 @@ class BookingGuarantorTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.status, BookingStatus.DECLINED)
         ## the booker is told it was declined, cc the guarantor only
-        self.assertIn("declined", mail.outbox[-1].subject)
+        self.assertIn("declined by your guarantor", mail.outbox[-1].subject)
+        self.assertIn("declined by your guarantor", mail.outbox[-1].body)
         self.assertEqual(mail.outbox[-1].cc, ["guarantor@example.com"])
 
     def test_only_guarantor_can_guarantee(self):
@@ -465,6 +466,7 @@ class BookingGuarantorTests(TestCase):
         self.assertEqual(booking.status, BookingStatus.REJECTED)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].cc, ["guarantor@example.com"])
+        self.assertIn("rejected by an admin", mail.outbox[0].subject)
 
     def test_final_decision_cc_guarantor_and_admins(self):
         BookingNotificationSubscription.objects.create(
@@ -473,7 +475,7 @@ class BookingGuarantorTests(TestCase):
         ## revoke first: once a slot is approved, revoking a clashing one is refused
         for status, action, outcome in (
             (BookingStatus.APPROVED, BookingStatusAction.REVOKE, "revoked"),
-            (BookingStatus.PENDING, BookingStatusAction.REJECT, "rejected"),
+            (BookingStatus.PENDING, BookingStatusAction.REJECT, "rejected by an admin"),
             (BookingStatus.PENDING, BookingStatusAction.APPROVE, "approved"),
         ):
             mail.outbox.clear()

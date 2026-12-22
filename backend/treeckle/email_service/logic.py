@@ -201,7 +201,12 @@ def send_updated_booking_emails(
             outcome = "revoked"
         else:
             outcome = new_status.lower()
-        description = f"Your booking request has been {outcome}"
+        ## only guarantors can decline and only admins' decisions reject
+        decided_by = {
+            BookingStatus.DECLINED: " by your guarantor",
+            BookingStatus.REJECTED: " by an admin",
+        }.get(new_status, "")
+        description = f"Your booking request has been {outcome}{decided_by}"
 
         html_message = render_to_string(
             "updated_booking_status_email_template.html",
