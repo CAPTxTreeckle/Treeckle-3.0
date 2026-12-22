@@ -9,8 +9,7 @@ from django.core.exceptions import ValidationError
 from treeckle.common.exceptions import BadRequest
 from treeckle.common.models import TimestampedModel
 
-from content_delivery_service.models import Image
-from users.models import User, UserInvite
+from users.models import User
 
 
 ## DB models
@@ -125,7 +124,7 @@ class AuthenticationData(ABC):
 
     @transaction.atomic
     def authenticate(self) -> Optional[User]:
-        from users.logic import get_users, get_user_invites
+        from users.logic import get_users
 
         ## try to login to associated user account if any
         if self.auth_method_class is not PasswordAuthentication:
@@ -138,9 +137,6 @@ class AuthenticationData(ABC):
                 ).get(auth_id=self.auth_id)
 
                 user = auth_method.user
-
-                ## remove user invite with same email if any
-                get_user_invites(email=user.email).delete()
 
                 ## update custom profile auth method if required
                 if isinstance(auth_method, CustomProfileAuthenticationMethod) and (
@@ -158,7 +154,7 @@ class AuthenticationData(ABC):
         ## check if is existing user
         try:
             user = (
-                get_users(email=self.email)
+                get_users(email__iexact=self.email)
                 .select_related(
                     "organization",
                     "profile_image",
@@ -171,51 +167,20 @@ class AuthenticationData(ABC):
         except User.DoesNotExist:
             user = None
 
-        try:
-            user_invite = (
-                get_user_invites(email=self.email).select_related("organization").get()
-            )
-        except UserInvite.DoesNotExist:
-            user_invite = None
-
-        ## no existing user nor user invite
-        if user is None and user_invite is None:
-            return None
-
-        ## user invite exists but not user
+        # Invitations are credentials, not an email allow-list. A user can only
+        # be created by the dedicated token-verified acceptance flow.
         if user is None:
-            if self.profile_image:
-                image = Image(
-                    organization=user_invite.organization, image_url=self.profile_image
-                )
-                image.upload_image_to_server()
-                image.save()
-            else:
-                image = None
-
-            ## create a new user and delete user invite
-            user = User.objects.create(
-                organization=user_invite.organization,
-                name=self.name,
-                email=self.email,
-                profile_image=image,
-                role=user_invite.role,
-            )
-
-        ## since user exists, user invite should be deleted if it exists
-        if user_invite is not None:
-            ## delete user invite
-            user_invite.delete()
+            return None
 
         try:
             auth_method = self.auth_method_class.objects.get(user=user)
             ## matches with given auth_id
             return user if auth_method.is_valid(auth_data=self) else None
         except self.auth_method_class.DoesNotExist:
-            ## proceed to create auth method for user
-            pass
+            if self.auth_method_class is PasswordAuthentication:
+                return None
 
-        ## try to create auth method for user
+        ## Link a verified alternative authentication method to an existing user.
         new_auth_method = self.auth_method_class.create(user=user, auth_data=self)
 
         return user if new_auth_method is not None else None

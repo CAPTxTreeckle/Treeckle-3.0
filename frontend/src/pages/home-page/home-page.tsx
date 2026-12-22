@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { useEffect } from "react";
 import { useMediaQuery } from "react-responsive";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
   Button,
   Container,
@@ -28,6 +28,10 @@ import {
 import styles from "./home-page.module.scss";
 
 function HomePage() {
+  const { inviteId } = useParams<{ inviteId?: string }>();
+  const { hash } = useLocation();
+  const token = new URLSearchParams(hash.slice(1)).get("token") ?? "";
+  const invitation = inviteId ? { id: inviteId, token } : undefined;
   const isTabletOrLarger = useMediaQuery({ query: "(min-width: 768px)" });
   const { showScroller, scrollerStyle, scrollToTop } =
     useScrollToTopScroller(300);
@@ -46,7 +50,7 @@ function HomePage() {
             <Image className={styles.logo} src={treeckleLogo} alt="" />
             <h1 className={styles.title}>TREECKLE</h1>
             <p className={styles.subtitle}>Residential life. Simplified.</p>
-            <SignInButton />
+            <SignInButton invitation={invitation} />
           </div>
         </Transition>
         {isTabletOrLarger && (

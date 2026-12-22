@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { Header, Modal } from "semantic-ui-react";
+import { Header, Loader, Message, Modal } from "semantic-ui-react";
 
 import { SignInContext } from "../../contexts/sign-in-provider";
 import { LoginDetails } from "../../types/auth";
@@ -25,18 +25,33 @@ const getTitleAndSection = (
     };
   }
 
-  const { name } = loginDetails;
-
   return {
-    title: name ? `Hi ${name}` : "Create New Account",
+    title: loginDetails.name ? `Hi ${loginDetails.name}` : "Sign In",
     section: <SignInAccountForm />,
   };
 };
 
 function SignInSection() {
-  const { isPasswordSignIn, loginDetails } = useContext(SignInContext);
+  const {
+    isPasswordSignIn,
+    loginDetails,
+    invitation,
+    invitationLoading,
+    invitationError,
+  } = useContext(SignInContext);
 
-  const { title, section } = getTitleAndSection(isPasswordSignIn, loginDetails);
+  const { title, section } = invitation
+    ? {
+        title: "Create New Account",
+        section: invitationError ? (
+          <Message negative content={invitationError} />
+        ) : invitationLoading || !loginDetails ? (
+          <Loader active inline="centered" />
+        ) : (
+          <SignInAccountForm />
+        ),
+      }
+    : getTitleAndSection(isPasswordSignIn, loginDetails);
 
   return (
     <>
@@ -44,13 +59,20 @@ function SignInSection() {
         <div className={styles.headerInner}>
           <span className={styles.title}>{title}</span>
           <span className={styles.helperText}>
-            Log in with your NUS email first.<br/>To sign in with Google, link your Gmail under profile.
+            {invitation ? (
+              "Set your name and password to accept this invitation."
+            ) : (
+              <>
+                Log in with your NUS email first.<br />
+                To sign in with Google, link your Gmail under profile.
+              </>
+            )}
           </span>
         </div>
       </Modal.Header>
       <Modal.Content className={styles.signInSection}>
         {section}
-        {isPasswordSignIn && (
+        {isPasswordSignIn && !invitation && (
           <div className="center-text">
             <SignInOtherOptionsLink />
             <br />

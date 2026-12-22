@@ -30,6 +30,7 @@ import {
   ADMIN_VENUES_EDIT_PATH,
   ADMIN_VENUES_PATH,
   BOOKINGS_CREATION_PATH,
+  ACCEPT_INVITE_PATH,
   DASHBOARD_PATH,
   HOME_PATH,
   // AUTH_CALLBACK_PATH,
@@ -86,6 +87,12 @@ function Routes() {
               <Route path={HOME_PATH} exact>
                 {isLoggedIn ? <Redirect to={DASHBOARD_PATH} /> : <HomePage />}
               </Route>
+
+              {!isLoggedIn && (
+                <Route path={ACCEPT_INVITE_PATH} exact>
+                  <HomePage />
+                </Route>
+              )}
 
               {/* {!isLoggedIn && (
               <Route path={AUTH_CALLBACK_PATH}>

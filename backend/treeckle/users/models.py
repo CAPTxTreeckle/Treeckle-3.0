@@ -1,4 +1,9 @@
+import hashlib
+import secrets
+from datetime import timedelta
+
 from django.db import models
+from django.utils import timezone
 from django.db.models.signals import post_delete
 
 from treeckle.common.models import TimestampedModel
@@ -58,11 +63,39 @@ post_delete.connect(
 
 
 class UserInvite(TimestampedModel):
+    TOKEN_BYTES = 32
+    EXPIRY_DAYS = 7
+
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     email = models.EmailField(unique=True)
     role = models.CharField(
         max_length=MAX_ROLE_LENGTH, choices=Role.choices, default=Role.RESIDENT
     )
+    token_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+
+    @classmethod
+    def create_with_token(cls, **kwargs):
+        """Create an invitation and return it with its one-time raw token.
+
+        The raw token is deliberately not persisted. Callers may use it only to
+        construct the invitation email sent to the intended recipient.
+        """
+        token = secrets.token_urlsafe(cls.TOKEN_BYTES)
+        invite = cls(
+            **kwargs,
+            token_hash=cls.hash_token(token),
+            expires_at=timezone.now() + timedelta(days=cls.EXPIRY_DAYS),
+        )
+        invite.save()
+        return invite, token
+
+    @staticmethod
+    def hash_token(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def is_expired(self) -> bool:
+        return self.expires_at <= timezone.now()
 
     def __str__(self):
         return f"{self.email} ({self.organization})"

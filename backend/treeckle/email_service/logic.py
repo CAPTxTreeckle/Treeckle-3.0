@@ -36,13 +36,13 @@ def send_password_reset_email(user: User, new_password: str):
     connection.send_messages([email])
 
 
-def send_user_invite_emails(user_invites: Iterable[UserInvite]):
-    if not user_invites:
+def send_user_invite_emails(user_invites_with_tokens: Iterable[tuple[UserInvite, str]]):
+    if not user_invites_with_tokens:
         return
 
     emails = []
 
-    for user_invite in user_invites:
+    for user_invite, token in user_invites_with_tokens:
         organization_name = user_invite.organization.name
         recipient_email = user_invite.email
 
@@ -53,6 +53,9 @@ def send_user_invite_emails(user_invites: Iterable[UserInvite]):
                 "organization": organization_name,
                 "email": recipient_email,
                 "host": HOST,
+                # Put the secret in the URL fragment. Browsers do not send a
+                # fragment in HTTP requests, keeping it out of access logs.
+                "invite_url": f"{HOST}/accept-invite/{user_invite.id}#token={token}",
             },
         )
         plain_message = strip_tags(html_message)

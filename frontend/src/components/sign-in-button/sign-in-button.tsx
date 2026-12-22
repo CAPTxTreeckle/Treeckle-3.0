@@ -1,13 +1,26 @@
 import clsx from "clsx";
 import { useState } from "react";
+import { useHistory } from "react-router-dom";
 import { Button, Modal, TransitionablePortal } from "semantic-ui-react";
 
 import SignInProvider from "../../contexts/sign-in-provider";
+import { HOME_PATH } from "../../routes/paths";
+import { InvitationLink } from "../../types/auth";
 import SignInSection from "../sign-in-section";
 import styles from "./sign-in-button.module.scss";
 
-function SignInButton() {
-  const [isSignInOptionsOpened, setSignInOptionsOpened] = useState(false);
+type Props = { invitation?: InvitationLink };
+
+function SignInButton({ invitation }: Props) {
+  const history = useHistory();
+  const [isSignInOptionsOpened, setSignInOptionsOpened] = useState(
+    Boolean(invitation),
+  );
+
+  const closeModal = () => {
+    setSignInOptionsOpened(false);
+    if (invitation) history.replace(HOME_PATH);
+  };
 
   return (
     <div className={styles.signInButtonContainer}>
@@ -23,11 +36,11 @@ function SignInButton() {
       >
         <Modal
           open
-          onClose={() => setSignInOptionsOpened(false)}
+          onClose={closeModal}
           size="mini"
           closeIcon
         >
-          <SignInProvider>
+          <SignInProvider invitation={invitation}>
             <SignInSection />
           </SignInProvider>
         </Modal>

@@ -1,40 +1,52 @@
 import { yupResolver } from "@hookform/resolvers/yup";
 import { useContext } from "react";
 import { FormProvider, useForm } from "react-hook-form";
+import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, Form } from "semantic-ui-react";
 import * as yup from "yup";
 
 import { EMAIL, NAME, PASSWORD } from "../../constants";
 import { SignInContext } from "../../contexts/sign-in-provider";
-import { usePasswordLogin } from "../../custom-hooks/api/auth-api";
+import {
+  useAcceptInvitation,
+  usePasswordLogin,
+} from "../../custom-hooks/api/auth-api";
 import { useAppDispatch } from "../../redux/hooks";
 import { updateCurrentUserAction } from "../../redux/slices/current-user-slice";
+import { DASHBOARD_PATH } from "../../routes/paths";
 import { PasswordLoginPostData } from "../../types/auth";
 import { ApiResponseError, resolveApiError } from "../../utils/error-utils";
 import { deepTrim } from "../../utils/transform-utils";
 import FormField from "../form-field";
 
-const SCHEMA = yup.object().shape({
+const LOGIN_SCHEMA = yup.object().shape({
   [EMAIL]: yup
     .string()
     .trim()
     .email("An error has occurred")
     .required("An error has occurred"),
-  [NAME]: yup.string().trim().required("Please enter your name"),
   [PASSWORD]: yup.string().trim().required("Please enter password"),
 });
+const INVITATION_SCHEMA = LOGIN_SCHEMA.shape({
+  [NAME]: yup.string().trim().required("Please enter your name"),
+});
 
-type SignInAccountFormProps = PasswordLoginPostData;
+type SignInAccountFormProps = PasswordLoginPostData & { [NAME]: string };
 
 function SignInAccountForm() {
   const dispatch = useAppDispatch();
-  const { loginDetails, setLoginDetails } = useContext(SignInContext);
-  const { loading, passwordLogin } = usePasswordLogin();
+  const history = useHistory();
+  const { loginDetails, setLoginDetails, invitation } = useContext(SignInContext);
+  const { loading: loginLoading, passwordLogin } = usePasswordLogin();
+  const { loading: acceptanceLoading, acceptInvitation } = useAcceptInvitation(
+    invitation?.id ?? "",
+  );
+  const loading = loginLoading || acceptanceLoading;
   const { email = "", name = "" } = loginDetails ?? {};
 
   const methods = useForm<SignInAccountFormProps>({
-    resolver: yupResolver(SCHEMA),
+    resolver: yupResolver(invitation ? INVITATION_SCHEMA : LOGIN_SCHEMA),
     defaultValues: { email, name, password: "" },
   });
 
@@ -46,11 +58,22 @@ function SignInAccountForm() {
     }
 
     try {
-      const authData = await passwordLogin(deepTrim(formData));
+      const authData = invitation
+        ? await acceptInvitation({
+            name: formData.name.trim(),
+            password: formData.password,
+            token: invitation.token,
+          })
+        : await passwordLogin(
+            deepTrim({ email: formData.email, password: formData.password }),
+          );
 
-      toast.success("Signed in successfully.");
+      toast.success(
+        invitation ? "Account created successfully." : "Signed in successfully.",
+      );
 
       dispatch(updateCurrentUserAction(authData));
+      if (invitation) history.replace(DASHBOARD_PATH);
     } catch (error) {
       resolveApiError(error as ApiResponseError);
     }
@@ -64,7 +87,7 @@ function SignInAccountForm() {
         basic
         content={email}
         circular
-        onClick={() => setLoginDetails(undefined)}
+        onClick={invitation ? undefined : () => setLoginDetails(undefined)}
       />
 
       <Form
@@ -73,19 +96,19 @@ function SignInAccountForm() {
           handleSubmit(onSubmit)().catch((error) => console.error(error));
         }}
       >
-        {!name && <FormField name={NAME} label="Name" required autoFocus />}
+        {invitation && <FormField name={NAME} label="Name" required autoFocus />}
 
         <FormField
           name={PASSWORD}
           type="password"
           label="Password"
           required
-          autoFocus={Boolean(name)}
+          autoFocus={!invitation}
         />
 
         <Form.Button
           type="submit"
-          content={name ? "Sign In" : "Sign Up"}
+          content={invitation ? "Sign Up" : "Sign In"}
           color="blue"
           fluid
           disabled={loading}
