@@ -1,4 +1,5 @@
 from rest_framework_simplejwt.views import TokenViewBase
+from rest_framework.throttling import SimpleRateThrottle
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from drf_spectacular.openapi import OpenApiResponse
 from .serializers import (
@@ -11,7 +12,26 @@ from .serializers import (
     AccessTokenRefreshSerializer,
     CheckAccountSerializer,
     PasswordResetSerializer,
+    PasswordResetConfirmSerializer,
 )
+
+
+class PasswordResetRateThrottle(SimpleRateThrottle):
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": self.get_ident(request),
+        }
+
+
+class PasswordResetRequestThrottle(PasswordResetRateThrottle):
+    scope = "password_reset_request"
+    rate = "5/hour"
+
+
+class PasswordResetConfirmThrottle(PasswordResetRateThrottle):
+    scope = "password_reset_confirm"
+    rate = "30/hour"
 
 
 # Create your views here.
@@ -244,9 +264,7 @@ class AccessTokenRefreshView(TokenViewBase):
     tags=["Authentication"],
     responses={
         200: OpenApiResponse(description="Account found - returns email and name"),
-        400: OpenApiResponse(
-            description="Account not found"
-        ),
+        400: OpenApiResponse(description="Account not found"),
     },
 )
 class CheckAccountView(TokenViewBase):
@@ -273,36 +291,23 @@ class CheckAccountView(TokenViewBase):
 
 @extend_schema(
     summary="Password Reset",
-    description="Generate new random password for user and send it via email",
+    description="Email a time-limited reset link without changing the current password",
     tags=["Authentication"],
     responses={
-        200: OpenApiResponse(
-            description="Password reset successful - new password sent via email"
-        ),
-        400: OpenApiResponse(description="User not found with provided email"),
-        500: OpenApiResponse(description="Internal server error during password reset"),
+        200: OpenApiResponse(description="Generic reset request response"),
+        429: OpenApiResponse(description="Too many reset requests"),
     },
 )
 class PasswordResetView(TokenViewBase):
-    """
-    Password reset endpoint.
-
-    Generates a new random 8-character password for the user, deletes any existing
-    password authentication, creates new password authentication, and sends the new
-    password to the user's email.
-
-    Request body:
-    {
-        "email": "user@example.com"
-    }
-
-    Response:
-    {
-        "email": "user@example.com",
-        "name": "User Name"
-    }
-
-    Note: The new password is sent to the user's email address.
-    """
-
+    throttle_classes = [PasswordResetRequestThrottle]
     serializer_class = PasswordResetSerializer
+
+
+@extend_schema(
+    summary="Confirm Password Reset",
+    description="Set a new password using the single-use link sent to the account email",
+    tags=["Authentication"],
+)
+class PasswordResetConfirmView(TokenViewBase):
+    throttle_classes = [PasswordResetConfirmThrottle]
+    serializer_class = PasswordResetConfirmSerializer

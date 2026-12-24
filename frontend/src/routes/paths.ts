@@ -23,6 +23,7 @@ export const ADMIN_SETTINGS_PATH = "/admin/settings";
 export const PROFILE_PATH = `/profile/:${USER_ID}`;
 export const AUTH_CALLBACK_PATH = "/auth/callback";
 export const ACCEPT_INVITE_PATH = "/accept-invite/:inviteId";
+export const PASSWORD_RESET_PATH = "/reset-password";
 export const OUR_STORY_PATH = "/about/our-story";
 export const PRIVACY_POLICY_PATH = "/about/privacy-policy";
 export const TERMS_OF_USE_PATH = "/about/terms-of-use";

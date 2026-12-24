@@ -25,6 +25,7 @@ from treeckle.common.parsers import parse_datetime_to_ms_timestamp
 from organizations.models import Organization
 from authentication.models import (
     PasswordAuthentication,
+    PasswordResetToken,
     GoogleAuthentication,
     FacebookAuthentication,
 )
@@ -229,6 +230,7 @@ def update_requester(
                 detail="An error has occurred while updating the password.",
                 code="fail_to_update_password",
             )
+        PasswordResetToken.objects.filter(user=requester).delete()
 
     elif action in (PatchUserAction.GOOGLE, PatchUserAction.FACEBOOK):
         if payload is None:
