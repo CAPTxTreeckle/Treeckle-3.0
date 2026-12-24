@@ -1,6 +1,7 @@
 import os
 from typing import Iterable
 from datetime import timedelta
+from urllib.parse import quote
 
 
 from django.core.mail import get_connection, EmailMultiAlternatives
@@ -15,24 +16,34 @@ from bookings.models import Booking, BookingStatus
 HOST = os.getenv("HOST")
 
 
-def send_password_reset_email(user: User, new_password: str):
+def send_password_reset_email(user: User, token: str):
     subject = "Reset your Treeckle password"
+    reset_url = (
+        f"{HOST or TREECKLE_URL}/reset-password#userId={user.id}&token={token}"
+        f"&email={quote(user.email)}&name={quote(user.name)}"
+    )
     html_message = render_to_string(
         "password_reset_email_template.html",
         context={
             "name": user.name,
             "email": user.email,
-            "password": new_password,
-            "host": HOST,
+            "reset_url": reset_url,
             "support_email": SUPPORT_EMAIL,
         },
     )
-    plain_message = strip_tags(html_message)
+    plain_message = (
+        f"Dear {user.name},\n\n"
+        f"We received a request to reset the password for the Treeckle account associated with {user.email}.\n\n"
+        f"Set a new password: {reset_url}\n\n"
+        "This link expires in one hour and can be used once. Your current password has not changed.\n\n"
+        "If you did not request a new password, please let us know immediately by "
+        f"forwarding this email to {SUPPORT_EMAIL}."
+    )
 
     email = EmailMultiAlternatives(subject=subject, body=plain_message, to=[user.email])
     email.attach_alternative(html_message, "text/html")
 
-    connection = get_connection(fail_silently=True)
+    connection = get_connection(fail_silently=False)
     connection.send_messages([email])
 
 

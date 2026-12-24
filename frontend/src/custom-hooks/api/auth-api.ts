@@ -265,7 +265,10 @@ export function useCheckAccount() {
 }
 
 export function usePasswordReset() {
-  const [{ loading }, apiCall] = useAxios<LoginDetails, PasswordResetPostData>(
+  const [{ loading }, apiCall] = useAxios<
+    { message: string },
+    PasswordResetPostData
+  >(
     {
       url: "/gateway/reset",
       method: "post",
@@ -279,11 +282,9 @@ export function usePasswordReset() {
         async (data: PasswordResetPostData) => {
           console.log("POST /gateway/reset data:", data);
 
-          const { data: loginDetails } = await apiCall({ data });
+          const { data: result } = await apiCall({ data });
 
-          console.log("POST /gateway/reset success:", loginDetails);
-
-          return loginDetails;
+          return result;
         },
         { logMessageLabel: "POST /gateway/reset error:" },
       ),

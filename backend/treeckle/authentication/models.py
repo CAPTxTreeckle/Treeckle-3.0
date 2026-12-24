@@ -1,7 +1,11 @@
 from abc import ABC, abstractmethod
 from typing import Optional
+import hashlib
+import secrets
+from datetime import timedelta
 
 from django.db import models, transaction
+from django.utils import timezone
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -100,6 +104,30 @@ class PasswordAuthentication(AuthenticationMethod):
 
         auth_data.auth_id = make_password(auth_data.auth_id)
         return super().create(user, auth_data)
+
+
+class PasswordResetToken(TimestampedModel):
+    """One outstanding, short-lived reset link per password account."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    token_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+
+    @staticmethod
+    def hash_token(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    @classmethod
+    def issue(cls, user: User):
+        token = secrets.token_urlsafe(32)
+        cls.objects.update_or_create(
+            user=user,
+            defaults={
+                "token_hash": cls.hash_token(token),
+                "expires_at": timezone.now() + timedelta(hours=1),
+            },
+        )
+        return token
 
 
 ## Non DB models
