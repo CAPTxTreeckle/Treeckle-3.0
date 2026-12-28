@@ -362,6 +362,7 @@ function BookingCreationTimeSlotSelector() {
           onSelecting={onSelecting}
           onDoubleClickEvent={requestDelete}
           onRemoveEvent={requestDelete}
+          onRemoveOccurrence={removeNewBooking}
           onDrillDown={onDrillDown}
           onRepeatSlot={onRepeatSlot}
           selectedEvent={selectedBooking}

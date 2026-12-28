@@ -11,11 +11,18 @@ import {
   replaceDraftSeries,
   RepeatSettings,
 } from "../utils/booking-draft-series";
+import { displayDateTimeRange } from "../utils/transform-utils";
 import useBookingCreationCalendarState from "./use-booking-creation-calendar-state";
 
 // Exercise the real sidebar effects and creation hook, replacing only UI widgets.
 vi.mock("semantic-ui-react", () => ({
-  Button: () => <button />,
+  Button: ({
+    onClick,
+    "aria-label": label,
+  }: {
+    onClick?: () => void;
+    "aria-label"?: string;
+  }) => <button aria-label={label} onClick={onClick} />,
   Dropdown: ({
     id,
     value,
@@ -101,6 +108,9 @@ function mount(
         event={event}
         onClose={() => setSelected(null)}
         onRepeatSlot={calendar.onRepeatSlot}
+        onRemoveDate={({ start, end }) =>
+          calendar.removeNewBooking({ ...event, start, end })
+        }
       />
     );
   }
@@ -236,6 +246,125 @@ describe("repeat settings and asynchronous clash checks", () => {
     expect(
       renderer.root.findAllByProps({ id: "repeat-end-date" }),
     ).toHaveLength(0);
+  });
+});
+
+describe("removing dates from the repeat preview", () => {
+  function previewLabels() {
+    return renderer.root
+      .findAllByType("button")
+      .map((button) => button.props["aria-label"] as string | undefined)
+      .filter((label): label is string => !!label?.startsWith("Remove "));
+  }
+
+  async function removeDate(label: string) {
+    const remove = renderer.root.findByProps({ "aria-label": label }).props as {
+      onClick: () => void;
+    };
+    await settle(() => remove.onClick());
+  }
+  const draftStarts = () =>
+    calendar.newBookings.map((booking) => booking.start.getTime());
+
+  it("lists the first booking first, then every repeated date", () => {
+    mount(
+      () => Promise.resolve([]),
+      replaceDraftSeries([original], original.draft!, weekly),
+    );
+    const labels = previewLabels();
+    expect(labels).toHaveLength(calendar.newBookings.length);
+    expect(labels[0]).toBe(
+      `Remove ${displayDateTimeRange(new Date(original.startDateTime), new Date(original.endDateTime))}`,
+    );
+  });
+
+  it("removes the first booking and keeps the series from its next date", async () => {
+    mount(
+      () => Promise.resolve([]),
+      replaceDraftSeries([original], original.draft!, weekly),
+    );
+    const [first, second, ...rest] = previewLabels();
+    await removeDate(first);
+    expect(draftStarts()).not.toContain(original.startDateTime);
+    expect(previewLabels()).toEqual([second, ...rest]);
+    expect(selectedChoice()).toBe("weekly");
+  });
+
+  it("does not bring a removed first booking back when the end date changes", async () => {
+    mount(
+      () => Promise.resolve([]),
+      replaceDraftSeries([original], original.draft!, weekly),
+    );
+    await removeDate(previewLabels()[0]);
+    const count = calendar.newBookings.length;
+    await settle(() => {
+      const input = renderer.root.findByProps({ id: "repeat-end-date" })
+        .props as { onChange: (event: { target: { value: string } }) => void };
+      input.onChange({ target: { value: "2030-12-31" } });
+    });
+    expect(draftStarts()).not.toContain(original.startDateTime);
+    expect(calendar.newBookings.length).toBeGreaterThan(count);
+  });
+
+  it("turns the booking into a one-off once only one date is left", async () => {
+    mount(
+      () => Promise.resolve([]),
+      replaceDraftSeries([original], original.draft!, weekly),
+    );
+    while (previewLabels().length > 1) {
+      const labels = previewLabels();
+      await removeDate(labels[labels.length - 1]);
+    }
+    expect(calendar.newBookings).toHaveLength(1);
+    expect(calendar.newBookings[0].start.getTime()).toBe(
+      original.startDateTime,
+    );
+    expect(selectedChoice()).toBe("never");
+    expect(previewLabels()).toHaveLength(0);
+  });
+
+  it("leaves other draft bookings alone", async () => {
+    const other: DraftBookingPeriod = {
+      startDateTime: new Date(2030, 10, 6, 18).getTime(),
+      endDateTime: new Date(2030, 10, 6, 19).getTime(),
+    };
+    other.draft = createDraftSeries(other, [original]);
+    mount(
+      () => Promise.resolve([]),
+      replaceDraftSeries([original, other], original.draft!, weekly),
+    );
+    await removeDate(previewLabels()[0]);
+    await removeDate(previewLabels()[0]);
+    expect(draftStarts()).toContain(other.startDateTime);
+  });
+
+  it("removes only the chosen date and keeps the rest of the series", async () => {
+    mount(
+      () => Promise.resolve([]),
+      replaceDraftSeries([original], original.draft!, weekly),
+    );
+    const before = calendar.newBookings.length;
+    const [first, second] = previewLabels();
+    const remove = renderer.root.findByProps({ "aria-label": second })
+      .props as { onClick: () => void };
+    await settle(() => remove.onClick());
+    expect(calendar.newBookings).toHaveLength(before - 1);
+    expect(previewLabels()).not.toContain(second);
+    expect(previewLabels()).toContain(first);
+    expect(selectedChoice()).toBe("weekly");
+  });
+
+  it("hides the remove buttons while new settings are being checked", async () => {
+    const lookup = deferred<BookingData[]>();
+    mount(
+      () => lookup.promise,
+      replaceDraftSeries([original], original.draft!, weekly),
+    );
+    expect(previewLabels().length).toBeGreaterThan(0);
+    choice("daily");
+    expect(previewLabels()).toHaveLength(0);
+    await settle(() => lookup.resolve([]));
+    expect(previewLabels().length).toBeGreaterThan(0);
   });
 });
 
