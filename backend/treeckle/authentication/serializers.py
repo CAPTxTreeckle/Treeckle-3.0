@@ -1,9 +1,14 @@
 import os
+import logging
 import requests
 
 from django.db import transaction
+from django.contrib.auth.hashers import make_password
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.utils.crypto import constant_time_compare
 from django.utils.timezone import now
+from datetime import timedelta
 
 from rest_framework import serializers, exceptions
 
@@ -27,7 +32,7 @@ from treeckle.common.exceptions import InternalServerError, BadRequest
 from users.models import User, UserInvite
 from users.logic import requester_to_json, get_users
 from email_service.logic import send_password_reset_email
-from .logic import get_authenticated_data, reset_password
+from .logic import get_authenticated_data
 
 from .models import (
     AuthenticationData,
@@ -36,7 +41,10 @@ from .models import (
     OpenIdAuthenticationData,
     PasswordAuthentication,
     PasswordAuthenticationData,
+    PasswordResetToken,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class GoogleAuthenticationSerializer(serializers.Serializer):
@@ -359,25 +367,58 @@ class CheckAccountSerializer(BaseAuthenticationSerializer):
         self.raise_invalid_user()
 
 
-class PasswordResetSerializer(BaseAuthenticationSerializer):
+class PasswordResetSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
     def validate(self, attrs):
-        email = attrs[EMAIL]
+        # Return the same response for unknown and federated-only accounts.
+        user = User.objects.filter(email__iexact=attrs[EMAIL]).first()
+        if user and PasswordAuthentication.objects.filter(user=user).exists():
+            existing = PasswordResetToken.objects.filter(user=user).first()
+            if existing is None or existing.updated_at <= now() - timedelta(minutes=10):
+                token = PasswordResetToken.issue(user)
+                try:
+                    send_password_reset_email(user=user, token=token)
+                except Exception:
+                    PasswordResetToken.objects.filter(user=user).delete()
+                    logger.exception("Unable to send password reset email")
+
+        return {
+            "message": "If this account uses a password, a reset link has been emailed."
+        }
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    user_id = serializers.IntegerField(min_value=1)
+    token = serializers.CharField(max_length=128, write_only=True)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    @transaction.atomic
+    def validate(self, attrs):
+        error = exceptions.AuthenticationFailed(
+            detail="Reset link is invalid or has expired.", code="invalid_reset_link"
+        )
+        try:
+            reset = PasswordResetToken.objects.select_for_update().get(
+                user_id=attrs[USER_ID]
+            )
+            password_auth = PasswordAuthentication.objects.select_for_update().get(
+                user_id=attrs[USER_ID]
+            )
+        except (PasswordResetToken.DoesNotExist, PasswordAuthentication.DoesNotExist):
+            raise error
+
+        if reset.expires_at <= now() or not constant_time_compare(
+            reset.token_hash, PasswordResetToken.hash_token(attrs["token"])
+        ):
+            raise error
 
         try:
-            user = get_users(email=email).get()
-        except User.DoesNotExist:
-            self.raise_invalid_user()
+            validate_password(attrs[PASSWORD], user=reset.user)
+        except ValidationError as exc:
+            raise serializers.ValidationError({PASSWORD: exc.messages})
 
-        new_password = reset_password(user=user)
-
-        if new_password is None:
-            raise InternalServerError(
-                detail="An error has occurred while resetting the password.",
-                code="fail_to_reset_password",
-            )
-
-        send_password_reset_email(user=user, new_password=new_password)
-
-        return {EMAIL: user.email, NAME: user.name}
+        password_auth.auth_id = make_password(attrs[PASSWORD])
+        password_auth.save(update_fields=["auth_id", "updated_at"])
+        reset.delete()
+        return {"message": "Password updated. You can sign in now."}

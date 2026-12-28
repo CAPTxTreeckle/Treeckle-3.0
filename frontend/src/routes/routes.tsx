@@ -31,6 +31,7 @@ import {
   ADMIN_VENUES_PATH,
   BOOKINGS_CREATION_PATH,
   ACCEPT_INVITE_PATH,
+  PASSWORD_RESET_PATH,
   DASHBOARD_PATH,
   HOME_PATH,
   // AUTH_CALLBACK_PATH,
@@ -51,6 +52,7 @@ const AdminUsersPage = lazy(() => import("../pages/admin-users-page"));
 const AdminSettingsPage = lazy(() => import("../pages/admin-settings-page"));
 const ProfilePage = lazy(() => import("../pages/profile-page"));
 const HomePage = lazy(() => import("../pages/home-page"));
+const PasswordResetPage = lazy(() => import("../pages/password-reset-page"));
 const AdminVenuesPage = lazy(() => import("../pages/admin-venues-page"));
 const AdminVenuesCreationPage = lazy(
   () => import("../pages/admin-venues-creation-page"),
@@ -91,6 +93,12 @@ function Routes() {
               {!isLoggedIn && (
                 <Route path={ACCEPT_INVITE_PATH} exact>
                   <HomePage />
+                </Route>
+              )}
+
+              {!isLoggedIn && (
+                <Route path={PASSWORD_RESET_PATH} exact>
+                  <PasswordResetPage />
                 </Route>
               )}
 

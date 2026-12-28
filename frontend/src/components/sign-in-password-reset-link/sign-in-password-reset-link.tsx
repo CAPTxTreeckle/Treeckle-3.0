@@ -19,7 +19,7 @@ function SignInPasswordResetLink() {
     try {
       await passwordReset({ email });
 
-      toast.info("An email has been sent to reset your password.");
+      toast.info("If this account uses a password, a reset link has been emailed.");
     } catch (error) {
       resolveApiError(error as ApiResponseError);
     }

@@ -1,13 +1,178 @@
 from datetime import timedelta
+from unittest.mock import patch
 
-from django.test import TestCase
+from django.contrib.auth.hashers import check_password
+from django.core.cache import cache
+from django.core import mail
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from authentication.models import PasswordAuthentication, PasswordAuthenticationData
+from authentication.models import (
+    PasswordAuthentication,
+    PasswordAuthenticationData,
+    PasswordResetToken,
+)
 from organizations.models import Organization
 from users.models import Role, User, UserInvite
+
+
+class PasswordResetTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        organization = Organization.objects.create(name="Reset Org")
+        self.user = User.objects.create(
+            organization=organization,
+            name="Reset User",
+            email="reset@example.com",
+            role=Role.RESIDENT,
+        )
+        PasswordAuthentication.create(
+            user=self.user,
+            auth_data=PasswordAuthenticationData(
+                name="", email=self.user.email, auth_id="Original-password-2026"
+            ),
+        )
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_email_contains_link_without_password(self):
+        response = self.client.post(
+            reverse("password_reset"), {"email": self.user.email}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/reset-password#userId=", mail.outbox[0].body)
+        self.assertIn("account associated with reset@example.com", mail.outbox[0].body)
+        self.assertIn(
+            "forwarding this email to treeckle@googlegroups.com", mail.outbox[0].body
+        )
+        self.assertIn(
+            "account associated with reset@example.com",
+            mail.outbox[0].alternatives[0][0],
+        )
+        self.assertIn(
+            "forwarding this email to treeckle@googlegroups.com",
+            mail.outbox[0].alternatives[0][0],
+        )
+        self.assertNotIn("Original-password-2026", mail.outbox[0].body)
+
+    @patch("authentication.serializers.send_password_reset_email")
+    def test_request_keeps_password_until_valid_single_use_confirmation(
+        self, send_email
+    ):
+        response = self.client.post(
+            reverse("password_reset"), {"email": self.user.email}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        password_auth = PasswordAuthentication.objects.get(user=self.user)
+        self.assertTrue(check_password("Original-password-2026", password_auth.auth_id))
+        token = send_email.call_args.kwargs["token"]
+        payload = {
+            "userId": self.user.id,
+            "token": token,
+            "password": "Replacement-password-2026",
+        }
+        self.assertEqual(
+            self.client.post(
+                reverse("password_reset_confirm"), payload, format="json"
+            ).status_code,
+            200,
+        )
+        password_auth.refresh_from_db()
+        self.assertTrue(check_password(payload["password"], password_auth.auth_id))
+        self.assertFalse(PasswordResetToken.objects.filter(user=self.user).exists())
+        self.assertEqual(
+            self.client.post(
+                reverse("password_reset_confirm"), payload, format="json"
+            ).status_code,
+            401,
+        )
+
+    @patch("authentication.serializers.send_password_reset_email")
+    def test_unknown_and_federated_only_accounts_get_generic_response(self, send_email):
+        password_response = self.client.post(
+            reverse("password_reset"), {"email": self.user.email}, format="json"
+        )
+        PasswordAuthentication.objects.filter(user=self.user).delete()
+        federated_response = self.client.post(
+            reverse("password_reset"), {"email": self.user.email}, format="json"
+        )
+        unknown_response = self.client.post(
+            reverse("password_reset"), {"email": "unknown@example.com"}, format="json"
+        )
+        self.assertEqual(password_response.json(), federated_response.json())
+        self.assertEqual(password_response.json(), unknown_response.json())
+        self.assertEqual(send_email.call_count, 1)
+
+    @patch(
+        "authentication.serializers.send_password_reset_email",
+        side_effect=RuntimeError("mail down"),
+    )
+    def test_mail_failure_does_not_reveal_account_or_leave_unusable_link(
+        self, send_email
+    ):
+        with self.assertLogs("authentication.serializers", level="ERROR"):
+            response = self.client.post(
+                reverse("password_reset"), {"email": self.user.email}, format="json"
+            )
+        unknown = self.client.post(
+            reverse("password_reset"), {"email": "unknown@example.com"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), unknown.json())
+        self.assertFalse(PasswordResetToken.objects.filter(user=self.user).exists())
+
+    @patch("authentication.serializers.send_password_reset_email")
+    def test_expired_token_cannot_change_password(self, send_email):
+        self.client.post(
+            reverse("password_reset"), {"email": self.user.email}, format="json"
+        )
+        token = send_email.call_args.kwargs["token"]
+        PasswordResetToken.objects.filter(user=self.user).update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        response = self.client.post(
+            reverse("password_reset_confirm"),
+            {
+                "userId": self.user.id,
+                "token": token,
+                "password": "Replacement-password-2026",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertTrue(
+            check_password(
+                "Original-password-2026",
+                PasswordAuthentication.objects.get(user=self.user).auth_id,
+            )
+        )
+
+    @patch("authentication.serializers.send_password_reset_email")
+    def test_request_limit_does_not_block_confirming_a_valid_link(self, send_email):
+        for _ in range(5):
+            response = self.client.post(
+                reverse("password_reset"), {"email": self.user.email}, format="json"
+            )
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.client.post(
+                reverse("password_reset"), {"email": self.user.email}, format="json"
+            ).status_code,
+            429,
+        )
+        response = self.client.post(
+            reverse("password_reset_confirm"),
+            {
+                "userId": self.user.id,
+                "token": send_email.call_args.kwargs["token"],
+                "password": "Replacement-password-2026",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
 
 
 class InvitationAcceptanceTests(TestCase):

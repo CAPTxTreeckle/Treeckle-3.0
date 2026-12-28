@@ -30,14 +30,23 @@ const LOGIN_SCHEMA = yup.object().shape({
 });
 const INVITATION_SCHEMA = LOGIN_SCHEMA.shape({
   [NAME]: yup.string().trim().required("Please enter your name"),
+  confirmPassword: yup
+    .string()
+    .trim()
+    .oneOf([yup.ref(PASSWORD)], "Passwords do not match")
+    .required("Please confirm your password"),
 });
 
-type SignInAccountFormProps = PasswordLoginPostData & { [NAME]: string };
+type SignInAccountFormProps = PasswordLoginPostData & {
+  [NAME]: string;
+  confirmPassword: string;
+};
 
 function SignInAccountForm() {
   const dispatch = useAppDispatch();
   const history = useHistory();
-  const { loginDetails, setLoginDetails, invitation } = useContext(SignInContext);
+  const { loginDetails, setLoginDetails, invitation } =
+    useContext(SignInContext);
   const { loading: loginLoading, passwordLogin } = usePasswordLogin();
   const { loading: acceptanceLoading, acceptInvitation } = useAcceptInvitation(
     invitation?.id ?? "",
@@ -47,7 +56,7 @@ function SignInAccountForm() {
 
   const methods = useForm<SignInAccountFormProps>({
     resolver: yupResolver(invitation ? INVITATION_SCHEMA : LOGIN_SCHEMA),
-    defaultValues: { email, name, password: "" },
+    defaultValues: { email, name, password: "", confirmPassword: "" },
   });
 
   const { handleSubmit } = methods;
@@ -69,7 +78,9 @@ function SignInAccountForm() {
           );
 
       toast.success(
-        invitation ? "Account created successfully." : "Signed in successfully.",
+        invitation
+          ? "Account created successfully."
+          : "Signed in successfully.",
       );
 
       dispatch(updateCurrentUserAction(authData));
@@ -96,7 +107,9 @@ function SignInAccountForm() {
           handleSubmit(onSubmit)().catch((error) => console.error(error));
         }}
       >
-        {invitation && <FormField name={NAME} label="Name" required autoFocus />}
+        {invitation && (
+          <FormField name={NAME} label="Name" required autoFocus />
+        )}
 
         <FormField
           name={PASSWORD}
@@ -105,6 +118,15 @@ function SignInAccountForm() {
           required
           autoFocus={!invitation}
         />
+
+        {invitation && (
+          <FormField
+            name="confirmPassword"
+            type="password"
+            label="Confirm Password"
+            required
+          />
+        )}
 
         <Form.Button
           type="submit"
