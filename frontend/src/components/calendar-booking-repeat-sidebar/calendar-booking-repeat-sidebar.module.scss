@@ -105,6 +105,10 @@
   max-height: min(280px, 35dvh);
   overflow-y: auto;
   li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     padding: 12px;
     border-bottom: 1px solid #ddd;
     &:last-child {
@@ -299,4 +303,14 @@
   :global(.menu > .active.item)::before {
     content: "✓ ";
   }
+}
+
+// a 44px touch target that overlaps the row padding, so rows keep their height
+.preview .removeDate {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -12px -8px -12px 0;
+  padding: 0;
+  box-shadow: none !important;
 }

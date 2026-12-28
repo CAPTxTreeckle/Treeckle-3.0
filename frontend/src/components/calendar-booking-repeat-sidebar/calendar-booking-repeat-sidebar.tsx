@@ -70,12 +70,15 @@ type Props = {
     endOn?: string,
     signal?: AbortSignal,
   ) => Promise<void>;
+  // removes one repeated date from the draft, like the cross on its chip
+  onRemoveDate?: (range: { start: Date; end: Date }) => void;
 };
 
 export default function CalendarBookingRepeatSidebar({
   event,
   onClose,
   onRepeatSlot,
+  onRemoveDate,
 }: Props) {
   const maximumEndDate = getMaximumRepeatEndDate(
     new Date(
@@ -208,7 +211,29 @@ export default function CalendarBookingRepeatSidebar({
   ]);
 
   const allowedRanges = ranges;
+  // The draft's own date comes first, so every date can be removed here. A
+  // series whose original date was removed starts from its next date instead.
+  const previewRanges =
+    (event.draft?.includesOriginal ?? true)
+      ? [{ start: event.start, end: event.end }, ...allowedRanges]
+      : allowedRanges;
+  // a previewed date exists in the draft only once these settings are applied
+  const canRemoveDates =
+    !!onRemoveDate && !error && settingsKey === savedSettingsKey;
   const panelRef = useRef<HTMLElement>(null);
+  // Removing a date unmounts its button; keep keyboard focus in the list on
+  // the date that took its place, or on the panel once the list is gone.
+  const previewRef = useRef<HTMLUListElement>(null);
+  const focusAfterRemove = useRef<number | null>(null);
+  const previewCount = previewRanges.length;
+  useEffect(() => {
+    const index = focusAfterRemove.current;
+    if (index === null) return;
+    focusAfterRemove.current = null;
+    const buttons = previewRef.current?.querySelectorAll("button");
+    const next = buttons?.[Math.min(index, buttons.length - 1)];
+    (next ?? panelRef.current)?.focus({ preventScroll: true });
+  }, [previewCount]);
   useEffect(() => {
     panelRef.current?.focus({
       preventScroll: window.matchMedia("(max-width: 1100px)").matches,
@@ -419,12 +444,30 @@ export default function CalendarBookingRepeatSidebar({
               the repeat settings or end date to add repeated bookings.
             </p>
           ) : allowedRanges.length > 0 ? (
-            <ul className={styles.preview}>
-              {allowedRanges.map((range) => (
-                <li key={range.start.getTime()}>
-                  {displayDateTimeRange(range.start, range.end)}
-                </li>
-              ))}
+            <ul className={styles.preview} ref={previewRef}>
+              {previewRanges.map((range, index) => {
+                const label = displayDateTimeRange(range.start, range.end);
+                return (
+                  <li key={range.start.getTime()}>
+                    <span>{label}</span>
+                    {canRemoveDates && (
+                      <Button
+                        basic
+                        compact
+                        icon="close"
+                        type="button"
+                        className={styles.removeDate}
+                        aria-label={`Remove ${label}`}
+                        title="Remove this date"
+                        onClick={() => {
+                          focusAfterRemove.current = index;
+                          onRemoveDate(range);
+                        }}
+                      />
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           {(rule.frequency === "monthly" || rule.frequency === "yearly") && (

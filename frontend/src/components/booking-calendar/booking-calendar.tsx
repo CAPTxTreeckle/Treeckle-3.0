@@ -88,6 +88,8 @@ type Props = Omit<
       signal?: AbortSignal,
     ) => Promise<void>;
     onRemoveEvent: (event: CalendarBooking) => void;
+    // removes a single occurrence of a repeated draft without asking
+    onRemoveOccurrence: (event: CalendarBooking) => void;
     onSelectSlot: (slot: SlotInfo) => CalendarBooking | void;
     // The booking whose details are shown beside the calendar, kept by the
     // parent so that deleting a booking can close its details.
@@ -101,6 +103,7 @@ function BookingCalendar(props: Props) {
     onSelectEvent,
     onSelectSlot,
     onRemoveEvent,
+    onRemoveOccurrence,
     selectedEvent: repeatEvent = null,
     onSelectedEventChange,
     ...calendarProps
@@ -219,6 +222,11 @@ function BookingCalendar(props: Props) {
           event={sidebarEvent}
           onClose={() => setRepeatEvent(null)}
           onRepeatSlot={onRepeatSlot}
+          onRemoveDate={
+            onRemoveOccurrence &&
+            (({ start, end }) =>
+              onRemoveOccurrence({ ...sidebarEvent, start, end }))
+          }
         />
       )}
     </div>
